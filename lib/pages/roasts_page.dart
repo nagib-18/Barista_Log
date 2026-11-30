@@ -56,9 +56,9 @@ class _RoastsPageState extends State<RoastsPage> {
         'format': 'json',
         'limit': '1',
       });
-      final res = await http
-          .get(uri, headers: {'User-Agent': 'BaristaLog/1.0 (nagib.nb995@gmail.com)'})
-          .timeout(const Duration(seconds: 8));
+      final res = await http.get(uri, headers: {
+        'User-Agent': 'BaristaLog/1.0 (nagib.nb995@gmail.com)'
+      }).timeout(const Duration(seconds: 8));
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body) as List;
         if (data.isNotEmpty) {
@@ -149,7 +149,8 @@ class _RoastsPageState extends State<RoastsPage> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: Text('Rate: ${roast['brand'] ?? ''} \u2013 ${roast['blend'] ?? ''}'),
+          title: Text(
+              'Rate: ${roast['brand'] ?? ''} \u2013 ${roast['blend'] ?? ''}'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -164,15 +165,19 @@ class _RoastsPageState extends State<RoastsPage> {
               ),
               Text(
                 '${tempRating.toStringAsFixed(1)} / 5',
-                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                style:
+                    const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
               ),
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text("Cancel")),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text("Cancel")),
             ElevatedButton(
               onPressed: () async {
-                await DatabaseHelper.instance.updateRoastRating(roast['id'] as int, tempRating);
+                await DatabaseHelper.instance
+                    .updateRoastRating(roast['id'] as int, tempRating);
                 if (ctx.mounted) Navigator.pop(ctx);
                 _refresh();
                 _snack("Rating updated!");
@@ -200,7 +205,8 @@ class _RoastsPageState extends State<RoastsPage> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: Text('Edit: ${roast['brand'] ?? ''} \u2013 ${roast['blend'] ?? ''}'),
+          title: Text(
+              'Edit: ${roast['brand'] ?? ''} \u2013 ${roast['blend'] ?? ''}'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -258,7 +264,9 @@ class _RoastsPageState extends State<RoastsPage> {
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text("Cancel")),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text("Cancel")),
             ElevatedButton(
               onPressed: () async {
                 await DatabaseHelper.instance.updateRoastDetails(
@@ -398,7 +406,8 @@ class _RoastsPageState extends State<RoastsPage> {
   Widget _buildRoastTile(Map<String, dynamic> r) {
     final date = DateTime.tryParse(r['date'] ?? '');
     final dateStr = date != null ? DateFormat('MM/dd/yyyy').format(date) : '';
-    final remaining = (r['remaining_weight'] as num?)?.toStringAsFixed(1) ?? '0';
+    final remaining =
+        (r['remaining_weight'] as num?)?.toStringAsFixed(1) ?? '0';
     final total = (r['total_weight'] as num?)?.toStringAsFixed(1) ?? '0';
     final rating = (r['rating'] as num?)?.toStringAsFixed(1) ?? '?';
     final pct = (r['total_weight'] != null && (r['total_weight'] as num) > 0)

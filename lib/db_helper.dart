@@ -29,7 +29,8 @@ class DatabaseHelper {
   }
 
   // Safely adds a column — silently skips if it already exists.
-  Future<void> _addCol(Database db, String table, String col, String type) async {
+  Future<void> _addCol(
+      Database db, String table, String col, String type) async {
     try {
       final info = await db.rawQuery('PRAGMA table_info($table)');
       final exists = info.any((r) => r['name'] == col);
@@ -128,6 +129,19 @@ class DatabaseHelper {
     return await db.query('home_coffee', orderBy: 'date DESC');
   }
 
+  /// Most recent [limit] home shots, newest first. Optionally one roast only.
+  Future<List<Map<String, dynamic>>> getRecentHomeShots(int limit,
+      {int? roastId}) async {
+    final db = await instance.database;
+    return await db.query(
+      'home_coffee',
+      where: roastId != null ? 'roast_id = ?' : null,
+      whereArgs: roastId != null ? [roastId] : null,
+      orderBy: 'date DESC',
+      limit: limit,
+    );
+  }
+
   Future<Map<String, dynamic>?> getHomeEntry(int id) async {
     final db = await instance.database;
     final r = await db.query('home_coffee', where: 'id = ?', whereArgs: [id]);
@@ -183,10 +197,11 @@ class DatabaseHelper {
         where: 'id = ?', whereArgs: [roastId]);
   }
 
-  Future<int> updateRoastDetails(int roastId, Map<String, dynamic> fields) async {
+  Future<int> updateRoastDetails(
+      int roastId, Map<String, dynamic> fields) async {
     final db = await instance.database;
-    return await db.update('roasts', fields,
-        where: 'id = ?', whereArgs: [roastId]);
+    return await db
+        .update('roasts', fields, where: 'id = ?', whereArgs: [roastId]);
   }
 
   Future<int> updateRoastWeight(int roastId, double deduction) async {
@@ -303,7 +318,8 @@ class DatabaseHelper {
       args.add(blend);
     }
     if (shot != null && shot.isNotEmpty) {
-      where.add("LOWER(REPLACE(TRIM(shot), ' ', '')) = LOWER(REPLACE(?, ' ', ''))");
+      where.add(
+          "LOWER(REPLACE(TRIM(shot), ' ', '')) = LOWER(REPLACE(?, ' ', ''))");
       args.add(shot);
     }
     final wc = where.isNotEmpty ? 'WHERE ${where.join(' AND ')}' : '';
@@ -321,10 +337,12 @@ class DatabaseHelper {
       joinArgs.add(blend);
     }
     if (shot != null && shot.isNotEmpty) {
-      joinWhere.add("LOWER(REPLACE(TRIM(h.shot), ' ', '')) = LOWER(REPLACE(?, ' ', ''))");
+      joinWhere.add(
+          "LOWER(REPLACE(TRIM(h.shot), ' ', '')) = LOWER(REPLACE(?, ' ', ''))");
       joinArgs.add(shot);
     }
-    final joinExtra = joinWhere.isNotEmpty ? 'AND ${joinWhere.join(' AND ')}' : '';
+    final joinExtra =
+        joinWhere.isNotEmpty ? 'AND ${joinWhere.join(' AND ')}' : '';
 
     final total = Sqflite.firstIntValue(
             await db.rawQuery('SELECT COUNT(*) FROM home_coffee $wc', args)) ??
@@ -374,7 +392,8 @@ class DatabaseHelper {
           : null,
       'avgRatio': (ratioR.first['v'] as num?)?.toDouble() ?? 0.0,
       'totalCost': totalCost,
-      'avgCostPerShot': (totalCost != null && total > 0) ? totalCost / total : null,
+      'avgCostPerShot':
+          (totalCost != null && total > 0) ? totalCost / total : null,
     };
   }
 

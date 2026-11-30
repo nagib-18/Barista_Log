@@ -87,12 +87,14 @@ class _MapPageState extends State<MapPage> {
         (roasts[0]['origin_lng'] as num).toDouble(),
       );
     }
-    final lat =
-        roasts.map((r) => (r['origin_lat'] as num).toDouble()).reduce((a, b) => a + b) /
-            roasts.length;
-    final lng =
-        roasts.map((r) => (r['origin_lng'] as num).toDouble()).reduce((a, b) => a + b) /
-            roasts.length;
+    final lat = roasts
+            .map((r) => (r['origin_lat'] as num).toDouble())
+            .reduce((a, b) => a + b) /
+        roasts.length;
+    final lng = roasts
+            .map((r) => (r['origin_lng'] as num).toDouble())
+            .reduce((a, b) => a + b) /
+        roasts.length;
     return LatLng(lat, lng);
   }
 
@@ -115,8 +117,8 @@ class _MapPageState extends State<MapPage> {
     }).toList();
   }
 
-  void _showInfo(BuildContext ctx, String label, String origin,
-      Map<String, dynamic> r) {
+  void _showInfo(
+      BuildContext ctx, String label, String origin, Map<String, dynamic> r) {
     final remaining =
         (r['remaining_weight'] as num?)?.toStringAsFixed(1) ?? '?';
     final total = (r['total_weight'] as num?)?.toStringAsFixed(1) ?? '?';

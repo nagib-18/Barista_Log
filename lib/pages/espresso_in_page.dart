@@ -5,14 +5,25 @@ import 'package:csv/csv.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import '../db_helper.dart';
+import '../mistral_service.dart';
 
-const _tasteTags = ['Sour', 'Slightly Sour', 'Balanced', 'Slightly Bitter', 'Bitter'];
+const _tasteTags = [
+  'Sour',
+  'Slightly Sour',
+  'Balanced',
+  'Slightly Bitter',
+  'Bitter'
+];
 
 const _dialInSuggestions = {
   'Sour': ['Grind finer', 'Increase dose', 'Extend time', 'Raise temp'],
   'Slightly Sour': ['Grind slightly finer', 'Add 0.5g dose', 'Extend by 2s'],
   'Balanced': ['Recipe locked in', 'Save as reference'],
-  'Slightly Bitter': ['Grind slightly coarser', 'Reduce dose by 0.5g', 'Shorten by 2s'],
+  'Slightly Bitter': [
+    'Grind slightly coarser',
+    'Reduce dose by 0.5g',
+    'Shorten by 2s'
+  ],
   'Bitter': ['Grind coarser', 'Reduce dose', 'Shorten time', 'Lower temp'],
 };
 
@@ -99,7 +110,8 @@ class _EspressoInPageState extends State<EspressoInPage> {
     final wIn = double.tryParse(weightInCtrl.text);
     final wOut = double.tryParse(weightOutCtrl.text);
     final brewTemp = double.tryParse(brewTempCtrl.text);
-    final shotTimeSec = int.tryParse(shotTimeCtrl.text);
+    final shotTimeSec =
+        double.tryParse(shotTimeCtrl.text.replaceAll(',', '.'))?.round();
     double? ratio;
     if (wIn != null && wIn > 0 && wOut != null && wOut > 0) {
       ratio = wOut / wIn;
@@ -118,7 +130,8 @@ class _EspressoInPageState extends State<EspressoInPage> {
         'ratio': ratio,
         'roast_id': _selectedRoastId,
         'shot_time': shotTimeSec,
-        'grind_setting': grindCtrl.text.trim().isNotEmpty ? grindCtrl.text.trim() : null,
+        'grind_setting':
+            grindCtrl.text.trim().isNotEmpty ? grindCtrl.text.trim() : null,
         'brew_temp': brewTemp,
         'taste_tag': _tasteTag,
       });
@@ -171,16 +184,38 @@ class _EspressoInPageState extends State<EspressoInPage> {
   void _exportCSV() async {
     List<List<dynamic>> rows = [
       [
-        "ID", "Shot", "Brand", "Blend", "Review", "Rating",
-        "Weight In", "Weight Out", "Ratio", "Shot Time (s)",
-        "Grind Setting", "Brew Temp (°C)", "Taste Tag", "Date"
+        "ID",
+        "Shot",
+        "Brand",
+        "Blend",
+        "Review",
+        "Rating",
+        "Weight In",
+        "Weight Out",
+        "Ratio",
+        "Shot Time (s)",
+        "Grind Setting",
+        "Brew Temp (°C)",
+        "Taste Tag",
+        "Date"
       ]
     ];
     for (var r in logs) {
       rows.add([
-        r['id'], r['shot'], r['brand'], r['blend'], r['review'], r['rating'],
-        r['weight_in'], r['weight_out'], r['ratio'], r['shot_time'],
-        r['grind_setting'], r['brew_temp'], r['taste_tag'], r['date'],
+        r['id'],
+        r['shot'],
+        r['brand'],
+        r['blend'],
+        r['review'],
+        r['rating'],
+        r['weight_in'],
+        r['weight_out'],
+        r['ratio'],
+        r['shot_time'],
+        r['grind_setting'],
+        r['brew_temp'],
+        r['taste_tag'],
+        r['date'],
       ]);
     }
     final csv = const ListToCsvConverter().convert(rows);
@@ -188,6 +223,61 @@ class _EspressoInPageState extends State<EspressoInPage> {
     final path = "${dir.path}/home_coffee_logs.csv";
     await File(path).writeAsString(csv);
     await Share.shareXFiles([XFile(path)], text: 'Home coffee logs');
+  }
+
+  Future<void> _analyzeShots() async {
+    if (logs.isEmpty) {
+      _snack("Log a few shots first.");
+      return;
+    }
+    // If a roast is selected, analyse only shots of that roast.
+    final roastId = _selectedRoastId;
+    final future = MistralService.analyzeRecentShots(roastId: roastId);
+    if (!mounted) return;
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(children: [
+          const Icon(Icons.auto_awesome, color: Colors.brown),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(roastId != null
+                ? 'Dial-in advice (this roast)'
+                : 'Dial-in advice'),
+          ),
+        ]),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: FutureBuilder<String>(
+            future: future,
+            builder: (_, snap) {
+              if (snap.connectionState != ConnectionState.done) {
+                return const SizedBox(
+                  height: 120,
+                  child: Center(
+                      child: CircularProgressIndicator(color: Colors.brown)),
+                );
+              }
+              if (snap.hasError) {
+                return Text(
+                  snap.error.toString().replaceFirst('Exception: ', ''),
+                  style: const TextStyle(color: Colors.red),
+                );
+              }
+              return SingleChildScrollView(
+                child: SelectableText(snap.data ?? ''),
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text("Close"),
+          ),
+        ],
+      ),
+    );
   }
 
   void _onRoastSelected(int? id) {
@@ -210,7 +300,8 @@ class _EspressoInPageState extends State<EspressoInPage> {
         context: context,
         builder: (_) => AlertDialog(
           title: const Text("⚠️ CLEAN MACHINE"),
-          content: Text("$count shots since last reset.\nTime to clean your machine!"),
+          content: Text(
+              "$count shots since last reset.\nTime to clean your machine!"),
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(context),
@@ -261,7 +352,9 @@ class _EspressoInPageState extends State<EspressoInPage> {
             child: Text(
               'Ratio  1 : ${_ratio!.toStringAsFixed(1)}',
               style: const TextStyle(
-                  fontWeight: FontWeight.bold, fontSize: 16, color: Colors.brown),
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                  color: Colors.brown),
             ),
           ),
 
@@ -276,7 +369,7 @@ class _EspressoInPageState extends State<EspressoInPage> {
           padding: const EdgeInsets.only(bottom: 8),
           child: TextField(
             controller: shotTimeCtrl,
-            keyboardType: TextInputType.number,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(
               labelText: 'Shot Time (seconds)',
               border: const OutlineInputBorder(),
@@ -284,7 +377,10 @@ class _EspressoInPageState extends State<EspressoInPage> {
               hintText: 'e.g. 27',
               suffixText: 's',
               helperText: shotTimeCtrl.text.isNotEmpty
-                  ? _formatSeconds(int.tryParse(shotTimeCtrl.text) ?? 0)
+                  ? _formatSeconds(
+                      double.tryParse(shotTimeCtrl.text.replaceAll(',', '.'))
+                              ?.round() ??
+                          0)
                   : null,
             ),
             onChanged: (_) => setState(() {}),
@@ -375,13 +471,20 @@ class _EspressoInPageState extends State<EspressoInPage> {
           ),
         ),
 
-        Align(
-          alignment: Alignment.centerRight,
-          child: TextButton.icon(
-            onPressed: _exportCSV,
-            icon: const Icon(Icons.download, size: 18),
-            label: const Text("Export CSV"),
-          ),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            TextButton.icon(
+              onPressed: _analyzeShots,
+              icon: const Icon(Icons.auto_awesome, size: 18),
+              label: const Text("Analyse last shots"),
+            ),
+            TextButton.icon(
+              onPressed: _exportCSV,
+              icon: const Icon(Icons.download, size: 18),
+              label: const Text("Export CSV"),
+            ),
+          ],
         ),
         const Divider(thickness: 2),
 

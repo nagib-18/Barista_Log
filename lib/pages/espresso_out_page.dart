@@ -102,15 +102,34 @@ class _EspressoOutPageState extends State<EspressoOutPage> {
   void _exportCSV() async {
     List<List<dynamic>> rows = [
       [
-        "ID", "Blend", "Cafe", "City", "Country", "Notes",
-        "Vibes", "Coffee", "Service", "Price", "Overall", "Date"
+        "ID",
+        "Blend",
+        "Cafe",
+        "City",
+        "Country",
+        "Notes",
+        "Vibes",
+        "Coffee",
+        "Service",
+        "Price",
+        "Overall",
+        "Date"
       ]
     ];
     for (var r in logs) {
       rows.add([
-        r['id'], r['blend'], r['cafe'], r['city'], r['country'], r['notes'],
-        r['rating_vibes'], r['rating_coffee'], r['rating_service'],
-        r['rating_price'], r['rating'], r['date'],
+        r['id'],
+        r['blend'],
+        r['cafe'],
+        r['city'],
+        r['country'],
+        r['notes'],
+        r['rating_vibes'],
+        r['rating_coffee'],
+        r['rating_service'],
+        r['rating_price'],
+        r['rating'],
+        r['date'],
       ]);
     }
     final csv = const ListToCsvConverter().convert(rows);
@@ -168,8 +187,7 @@ class _EspressoOutPageState extends State<EspressoOutPage> {
               child: TextField(
                 controller: cafeCtrl,
                 decoration: const InputDecoration(
-                    labelText: 'Cafe Name *',
-                    border: OutlineInputBorder()),
+                    labelText: 'Cafe Name *', border: OutlineInputBorder()),
               ),
             ),
           ),
@@ -190,19 +208,21 @@ class _EspressoOutPageState extends State<EspressoOutPage> {
         _field(notesCtrl, 'Notes'),
 
         const SizedBox(height: 4),
-        _ratingRow("Vibes", _ratingVibes, (v) => setState(() => _ratingVibes = v)),
-        _ratingRow("Coffee", _ratingCoffee, (v) => setState(() => _ratingCoffee = v)),
-        _ratingRow("Service", _ratingService, (v) => setState(() => _ratingService = v)),
-        _ratingRow("Price", _ratingPrice, (v) => setState(() => _ratingPrice = v)),
+        _ratingRow(
+            "Vibes", _ratingVibes, (v) => setState(() => _ratingVibes = v)),
+        _ratingRow(
+            "Coffee", _ratingCoffee, (v) => setState(() => _ratingCoffee = v)),
+        _ratingRow("Service", _ratingService,
+            (v) => setState(() => _ratingService = v)),
+        _ratingRow(
+            "Price", _ratingPrice, (v) => setState(() => _ratingPrice = v)),
 
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: Text(
             'Overall: ${_overallRating.toStringAsFixed(1)} / 5',
             style: const TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 15,
-                color: Colors.brown),
+                fontWeight: FontWeight.bold, fontSize: 15, color: Colors.brown),
           ),
         ),
 
@@ -229,7 +249,8 @@ class _EspressoOutPageState extends State<EspressoOutPage> {
     );
   }
 
-  Widget _ratingRow(String label, double value, ValueChanged<double> onChanged) {
+  Widget _ratingRow(
+      String label, double value, ValueChanged<double> onChanged) {
     return Row(children: [
       SizedBox(width: 60, child: Text(label)),
       Expanded(
