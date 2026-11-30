@@ -45,11 +45,16 @@ class BeanFinderResult {
 
   /// Web pages the search actually used (title, url).
   final List<({String title, String url})> sources;
+
+  /// False when web search wasn't available and the model answered from
+  /// its own knowledge (no live prices/stock, no product links).
+  final bool liveSearch;
   const BeanFinderResult({
     required this.tasteSummary,
     required this.suggestions,
     required this.rawText,
     required this.sources,
+    required this.liveSearch,
   });
 }
 
@@ -57,13 +62,10 @@ class BeanFinderResult {
 class MistralService {
   static const _base = 'https://api.mistral.ai/v1';
   static const defaultModel = 'mistral-small-latest';
-  static const defaultVisionModel = 'mistral-small-latest';
+  static const defaultVisionModel = 'mistral-medium-latest';
   static const defaultFinderModel = 'mistral-medium-latest';
   static const defaultShotCount = 5;
   static const defaultSuggestionCount = 5;
-
-  /// Bump when [_finderInstructions] change so the cached agent is rebuilt.
-  static const _finderAgentVersion = 'v1';
 
   // Settings keys (stored in the app's settings table).
   static const kApiKey = 'mistral_api_key';
@@ -76,8 +78,6 @@ class MistralService {
   static const kBudget = 'bean_budget_250g';
   static const kSuggestionCount = 'bean_suggestion_count';
   static const kFinderPrefs = 'bean_finder_prefs';
-  static const _kAgentId = 'bean_finder_agent_id';
-  static const _kAgentKey = 'bean_finder_agent_key';
 
   /// Used when the user hasn't set their own prompt in Settings.
   static const defaultSystemPrompt = '''
@@ -114,7 +114,14 @@ Return ONLY a JSON object with exactly these keys:
   "variety": coffee variety if printed,
   "altitude": altitude if printed, e.g. "1900-2100 masl"
 }
-Use null (or [] for flavor_notes) for anything not clearly visible. Never guess.''';
+Use null (or [] for flavor_notes) for anything not clearly visible. Never guess.
+
+Spelling matters most. Copy names letter by letter exactly as printed, keeping accents
+and capitalisation. Brand names are often stylised logos that are hard to read: cross-check
+the logo against other printed text (website / URL, e-mail, address, small print on the back)
+and use the spelling found there. If transcribed text from an OCR pass is provided, trust its
+spelling over your own reading of the image. If the brand matches one of the user's known
+brands (allowing for logo styling), use the known spelling exactly.''';
 
   static const _finderInstructions = '''
 You are a specialty-coffee buyer helping a home espresso drinker find their next beans.
@@ -275,33 +282,67 @@ Prefer roasters that ship to the user's country. Prefer whole-bean coffee suitab
 
   // ── 2. Bag scanner ──────────────────────────────────────────────────
 
+  /// Transcribes the text in an image with Mistral OCR. Returns null on any
+  /// failure (e.g. OCR not available on the account) so scanning still works.
+  static Future<String?> _ocr(String apiKey, String dataUri) async {
+    try {
+      final data = await _post(
+        '/ocr',
+        apiKey,
+        {
+          'model': 'mistral-ocr-latest',
+          'document': {'type': 'image_url', 'image_url': dataUri},
+        },
+        timeout: const Duration(seconds: 60),
+      );
+      final text = (data['pages'] as List? ?? const [])
+          .whereType<Map>()
+          .map((p) => (p['markdown'] ?? '').toString())
+          .join('\n')
+          .trim();
+      return text.isEmpty ? null : text;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Reads a coffee-bag photo and returns the fields it could see.
   static Future<BagScanResult> scanCoffeeBag(Uint8List imageBytes,
       {String mimeType = 'image/jpeg'}) async {
     final apiKey = await _apiKey();
     final model = await _setting(kVisionModel, defaultVisionModel);
+    final dataUri = 'data:$mimeType;base64,${base64Encode(imageBytes)}';
 
+    // Step 1 (best effort): exact text transcription with Mistral OCR.
+    final ocrText = await _ocr(apiKey, dataUri);
+
+    // Brands the user already logged, so known roasters get their spelling.
+    final brands = await DatabaseHelper.instance.getKnownBrands();
+
+    final userText = StringBuffer('Extract the details of this coffee bag.');
+    if (brands.isNotEmpty) {
+      userText.write('\n\nMy known brands: ${brands.join(', ')}');
+    }
+    if (ocrText != null) {
+      userText.write('\n\nOCR transcription of the photo (exact spelling):\n'
+          '"""\n${_clip(ocrText, 4000)}\n"""');
+    }
+
+    // Step 2: read the fields from the photo + OCR text.
     final data = await _post(
       '/chat/completions',
       apiKey,
       {
         'model': model,
-        'temperature': 0.1,
+        'temperature': 0.0,
         'response_format': {'type': 'json_object'},
         'messages': [
           {'role': 'system', 'content': _bagScanPrompt},
           {
             'role': 'user',
             'content': [
-              {
-                'type': 'text',
-                'text': 'Extract the details of this coffee bag.'
-              },
-              {
-                'type': 'image_url',
-                'image_url':
-                    'data:$mimeType;base64,${base64Encode(imageBytes)}',
-              },
+              {'type': 'text', 'text': userText.toString()},
+              {'type': 'image_url', 'image_url': dataUri},
             ],
           },
         ],
@@ -450,35 +491,9 @@ Prefer roasters that ship to the user's country. Prefer whole-bean coffee suitab
   static String _clip(String s, int max) =>
       s.length <= max ? s : '${s.substring(0, max)}…';
 
-  /// Creates (once) and caches a Mistral agent with web search enabled.
-  static Future<String> _finderAgent(String apiKey, String model,
-      {bool forceNew = false}) async {
-    final db = DatabaseHelper.instance;
-    final key = '$model|$_finderAgentVersion';
-    if (!forceNew) {
-      final cachedId = await _setting(_kAgentId, '');
-      final cachedKey = await _setting(_kAgentKey, '');
-      if (cachedId.isNotEmpty && cachedKey == key) return cachedId;
-    }
-    final data = await _post('/agents', apiKey, {
-      'model': model,
-      'name': 'Barista Log bean finder',
-      'description': 'Finds specialty coffee beans for sale in Europe.',
-      'instructions': _finderInstructions,
-      'tools': [
-        {'type': 'web_search'}
-      ],
-      'completion_args': {'temperature': 0.3},
-    });
-    final id = _str(data['id']);
-    if (id == null) throw Exception('Mistral did not return an agent id.');
-    await db.setSetting(_kAgentId, id);
-    await db.setSetting(_kAgentKey, key);
-    return id;
-  }
-
-  /// Learns the user's taste from their data, searches the web for matching
-  /// beans sold in Europe and returns suggestions with shop links.
+  /// Learns the user's taste from the espresso log and suggests beans sold
+  /// in Europe. Uses Mistral web search when the account allows it; otherwise
+  /// falls back to the model's own knowledge (marked `liveSearch: false`).
   static Future<BeanFinderResult> findBeans() async {
     final apiKey = await _apiKey();
     final model = await _setting(kFinderModel, defaultFinderModel);
@@ -490,7 +505,7 @@ Prefer roasters that ship to the user's country. Prefer whole-bean coffee suitab
         .clamp(1, 10);
     final profile = await buildTasteProfile();
 
-    final input = StringBuffer()
+    final context = StringBuffer()
       ..writeln('This is my espresso log summarised per coffee bean '
           '(best rated first), with my ratings, taste results and notes:')
       ..writeln(profile)
@@ -500,13 +515,14 @@ Prefer roasters that ship to the user's country. Prefer whole-bean coffee suitab
       ..writeln(budget.isEmpty
           ? 'No fixed budget, but stay close to what I usually pay.'
           : 'Budget: about €$budget per 250 g.');
-    if (prefs.isNotEmpty) input.writeln('Extra preferences: $prefs');
-    input.writeln('''
+    if (prefs.isNotEmpty) context.writeln('Extra preferences: $prefs');
+
+    String task(bool live) => '''
 
 First work out what I like (origins, processes, flavour notes, roast style) and dislike
-from my ratings, taste tags and my own shot notes. Then search the web and pick $count coffees currently for sale.
+from my ratings, taste tags and my own shot notes. Then ${live ? 'search the web and pick $count coffees currently for sale' : 'suggest $count coffees from well-known European specialty roasters that match'}.
 
-Reply with ONLY one JSON object inside a ```json code block, no other text:
+Reply with ONLY one JSON object${live ? ' inside a ```json code block' : ''}, no other text:
 {
   "taste_summary": "2-3 sentences on what I like and dislike",
   "suggestions": [
@@ -514,33 +530,71 @@ Reply with ONLY one JSON object inside a ```json code block, no other text:
       "roaster": "...", "coffee": "...", "origin": "Region, Country",
       "process": "...", "roast": "light/medium/omni/espresso",
       "flavor_notes": ["...", "..."],
-      "price": "e.g. €16.50 / 250 g (as listed)",
-      "url": "exact product page URL you found",
+      "price": "${live ? 'e.g. €16.50 / 250 g (as listed)' : 'typical price if you know it, else empty'}",
+      "url": "${live ? 'exact product page URL you found' : ''}",
       "why": "one sentence: why it matches my taste"
     }
   ]
-}''');
+}''';
 
-    Future<Map<String, dynamic>> run(String agentId) => _post(
+    // 1) Live web search: conversation started directly with a model + tool.
+    //    No agent is created (some accounts aren't allowed to create agents).
+    try {
+      final data = await _post(
         '/conversations',
         apiKey,
         {
-          'agent_id': agentId,
-          'inputs': input.toString(),
+          'model': model,
+          'instructions': _finderInstructions,
+          'tools': [
+            {'type': 'web_search'}
+          ],
+          'completion_args': {'temperature': 0.3},
+          'inputs': '$context${task(true)}',
           'stream': false,
+          'store': false,
         },
-        timeout: const Duration(seconds: 180));
-
-    Map<String, dynamic> data;
-    try {
-      data = await run(await _finderAgent(apiKey, model));
+        timeout: const Duration(seconds: 180),
+      );
+      return _parseFinder(data);
     } on MistralHttpException catch (e) {
-      // Cached agent may have been deleted on Mistral's side: rebuild once.
-      if (e.status != 400 && e.status != 404 && e.status != 422) rethrow;
-      data = await run(await _finderAgent(apiKey, model, forceNew: true));
+      // Not allowed / not supported on this account → use the fallback.
+      if (e.status != 400 &&
+          e.status != 403 &&
+          e.status != 404 &&
+          e.status != 422) {
+        rethrow;
+      }
     }
 
-    // Collect assistant text and the web sources it referenced.
+    // 2) Fallback: plain chat completion from the model's own knowledge.
+    final data = await _post(
+      '/chat/completions',
+      apiKey,
+      {
+        'model': model,
+        'temperature': 0.4,
+        'response_format': {'type': 'json_object'},
+        'messages': [
+          {'role': 'system', 'content': _offlineFinderInstructions},
+          {'role': 'user', 'content': '$context${task(false)}'},
+        ],
+      },
+      timeout: const Duration(seconds: 120),
+    );
+    return _parseSuggestions(_chatContent(data), const [], live: false);
+  }
+
+  static const _offlineFinderInstructions = '''
+You are a specialty-coffee buyer helping a home espresso drinker find their next beans.
+You have NO internet access. Suggest coffees from real, well-known European specialty
+roasters that you are confident exist and that regularly sell this kind of coffee.
+Never invent roasters, product pages or URLs; leave "url" empty. Offerings are seasonal,
+so describe the coffee type (origin, process, profile) the user should look for there.
+Do not suggest coffees the user has already had.''';
+
+  /// Reads a /v1/conversations response: assistant text + web sources.
+  static BeanFinderResult _parseFinder(Map<String, dynamic> data) {
     final text = StringBuffer();
     final sources = <({String title, String url})>[];
     final seen = <String>{};
@@ -562,7 +616,13 @@ Reply with ONLY one JSON object inside a ```json code block, no other text:
         }
       }
     }
-    final raw = text.toString().trim();
+    return _parseSuggestions(text.toString(), sources, live: true);
+  }
+
+  static BeanFinderResult _parseSuggestions(
+      String text, List<({String title, String url})> sources,
+      {required bool live}) {
+    final raw = text.trim();
     if (raw.isEmpty) throw Exception('Mistral returned an empty answer.');
 
     final json = _extractJson(raw, array: false);
@@ -581,7 +641,8 @@ Reply with ONLY one JSON object inside a ```json code block, no other text:
           process: _str(s['process']) ?? '',
           roast: _str(s['roast']) ?? '',
           price: _str(s['price']) ?? '',
-          url: _str(s['url']) ?? '',
+          // Answers without web search can't be trusted to have real links.
+          url: live ? (_str(s['url']) ?? '') : '',
           why: _str(s['why']) ?? '',
           flavors: _strList(s['flavor_notes']),
         ));
@@ -592,6 +653,7 @@ Reply with ONLY one JSON object inside a ```json code block, no other text:
       suggestions: suggestions,
       rawText: raw,
       sources: sources,
+      liveSearch: live,
     );
   }
 }
@@ -600,6 +662,21 @@ class MistralHttpException implements Exception {
   final int status;
   final String body;
   MistralHttpException(this.status, this.body);
+
+  /// Mistral's own error text, e.g. {"detail": "..."} or {"message": "..."}.
+  String get message {
+    try {
+      final j = jsonDecode(body);
+      if (j is Map) {
+        final m = j['message'] ?? j['detail'] ?? j['error'];
+        if (m != null) return m is String ? m : jsonEncode(m);
+      }
+    } catch (_) {}
+    return body;
+  }
+
   @override
-  String toString() => 'Mistral error $status: $body';
+  String toString() => status == 403
+      ? "Mistral says this isn't allowed for your account (403): $message"
+      : 'Mistral error $status: $message';
 }

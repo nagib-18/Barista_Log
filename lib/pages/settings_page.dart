@@ -338,7 +338,7 @@ class _SettingsPageState extends State<SettingsPage> {
         _aiCard(
             Icons.travel_explore,
             "Bean finder",
-            "\"Find new beans\" on the Roasts page learns your taste from your roasts and shot notes, then searches European roasters (uses Mistral web search).",
+            "\"Find new beans\" on the Roasts page learns your taste from your espresso log (ratings, taste tags, notes), then suggests beans from European roasters (live web search when your Mistral plan allows it).",
             [
               _aiField(_finderModelCtrl, 'Model'),
               const SizedBox(height: 8),

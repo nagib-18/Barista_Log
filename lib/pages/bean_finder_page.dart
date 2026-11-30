@@ -102,6 +102,28 @@ class _BeanFinderPageState extends State<BeanFinderPage> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        if (!r.liveSearch)
+          Card(
+            color: Colors.amber.shade50,
+            child: const Padding(
+              padding: EdgeInsets.all(12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.info_outline, color: Colors.brown, size: 20),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      "Web search isn't available on your Mistral plan, so these "
+                      "ideas come from the AI's own knowledge — not checked live. "
+                      "Use \"Find online\" to see if they're in stock.",
+                      style: TextStyle(fontSize: 13),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         if (r.tasteSummary.isNotEmpty)
           Card(
             color: Colors.brown.shade50,
@@ -207,6 +229,15 @@ class _BeanFinderPageState extends State<BeanFinderPage> {
                     onPressed: () => _open(s.url),
                     icon: const Icon(Icons.open_in_new, size: 18),
                     label: const Text('Open shop'),
+                  )
+                else
+                  TextButton.icon(
+                    onPressed: () =>
+                        _open(Uri.https('www.google.com', '/search', {
+                      'q': '${s.roaster} ${s.coffee} coffee beans'.trim(),
+                    }).toString()),
+                    icon: const Icon(Icons.search, size: 18),
+                    label: const Text('Find online'),
                   ),
               ],
             ),

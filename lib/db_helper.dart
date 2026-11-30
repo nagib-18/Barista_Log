@@ -178,6 +178,24 @@ class DatabaseHelper {
     return await db.query('roasts', orderBy: 'date DESC');
   }
 
+  /// Distinct brand names from roasts and the espresso log (read-only).
+  Future<List<String>> getKnownBrands() async {
+    final db = await instance.database;
+    final r = await db.rawQuery('''
+      SELECT TRIM(brand) AS b FROM roasts
+        WHERE TRIM(IFNULL(brand, '')) != ''
+      UNION
+      SELECT TRIM(brand) FROM home_coffee
+        WHERE TRIM(IFNULL(brand, '')) != ''
+      ORDER BY 1 LIMIT 150
+    ''');
+    final seen = <String>{};
+    return [
+      for (final row in r)
+        if (seen.add((row['b'] as String).toLowerCase())) row['b'] as String
+    ];
+  }
+
   /// One row per distinct bean (brand + blend, case/space-insensitive) taken
   /// from the espresso log, with aggregated shot data. Read-only; used by the
   /// AI bean finder. Best average shot rating first.
