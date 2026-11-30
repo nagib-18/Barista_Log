@@ -18,6 +18,12 @@ class _SettingsPageState extends State<SettingsPage> {
   final _modelCtrl = TextEditingController();
   final _shotCountCtrl = TextEditingController();
   final _promptCtrl = TextEditingController();
+  final _visionModelCtrl = TextEditingController();
+  final _finderModelCtrl = TextEditingController();
+  final _countryCtrl = TextEditingController();
+  final _budgetCtrl = TextEditingController();
+  final _suggestCountCtrl = TextEditingController();
+  final _finderPrefsCtrl = TextEditingController();
   bool _showKey = false;
 
   @override
@@ -33,6 +39,12 @@ class _SettingsPageState extends State<SettingsPage> {
     _modelCtrl.dispose();
     _shotCountCtrl.dispose();
     _promptCtrl.dispose();
+    _visionModelCtrl.dispose();
+    _finderModelCtrl.dispose();
+    _countryCtrl.dispose();
+    _budgetCtrl.dispose();
+    _suggestCountCtrl.dispose();
+    _finderPrefsCtrl.dispose();
     super.dispose();
   }
 
@@ -45,6 +57,13 @@ class _SettingsPageState extends State<SettingsPage> {
     final shots = await DatabaseHelper.instance.getSetting('ai_shot_count');
     final prompt =
         await DatabaseHelper.instance.getSetting('mistral_system_prompt');
+    final db = DatabaseHelper.instance;
+    final visionModel = await db.getSetting(MistralService.kVisionModel);
+    final finderModel = await db.getSetting(MistralService.kFinderModel);
+    final country = await db.getSetting(MistralService.kShipCountry);
+    final budget = await db.getSetting(MistralService.kBudget);
+    final suggestCount = await db.getSetting(MistralService.kSuggestionCount);
+    final finderPrefs = await db.getSetting(MistralService.kFinderPrefs);
     if (!mounted) return;
     setState(() {
       _cleaningReminder = val != 'false';
@@ -56,6 +75,13 @@ class _SettingsPageState extends State<SettingsPage> {
       _promptCtrl.text = (prompt == null || prompt.trim().isEmpty)
           ? MistralService.defaultSystemPrompt.trim()
           : prompt;
+      _visionModelCtrl.text = visionModel ?? MistralService.defaultVisionModel;
+      _finderModelCtrl.text = finderModel ?? MistralService.defaultFinderModel;
+      _countryCtrl.text = country ?? '';
+      _budgetCtrl.text = budget ?? '';
+      _suggestCountCtrl.text =
+          suggestCount ?? '${MistralService.defaultSuggestionCount}';
+      _finderPrefsCtrl.text = finderPrefs ?? '';
     });
   }
 
@@ -88,6 +114,23 @@ class _SettingsPageState extends State<SettingsPage> {
     final prompt = _promptCtrl.text.trim();
     await db.setSetting('mistral_system_prompt',
         prompt == MistralService.defaultSystemPrompt.trim() ? '' : prompt);
+
+    String orDefault(TextEditingController c, String def) =>
+        c.text.trim().isEmpty ? def : c.text.trim();
+    await db.setSetting(MistralService.kVisionModel,
+        orDefault(_visionModelCtrl, MistralService.defaultVisionModel));
+    await db.setSetting(MistralService.kFinderModel,
+        orDefault(_finderModelCtrl, MistralService.defaultFinderModel));
+    await db.setSetting(MistralService.kShipCountry, _countryCtrl.text.trim());
+    final budget =
+        double.tryParse(_budgetCtrl.text.trim().replaceAll(',', '.'));
+    await db.setSetting(MistralService.kBudget,
+        budget == null || budget <= 0 ? '' : _budgetCtrl.text.trim());
+    final sCount = int.tryParse(_suggestCountCtrl.text.trim());
+    await db.setSetting(MistralService.kSuggestionCount,
+        '${(sCount == null || sCount < 1) ? MistralService.defaultSuggestionCount : sCount.clamp(1, 10)}');
+    await db.setSetting(
+        MistralService.kFinderPrefs, _finderPrefsCtrl.text.trim());
     if (mounted) {
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text("AI settings saved!")));
@@ -165,6 +208,183 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
     );
   }
+
+  // ── AI section ──────────────────────────────────────────────────────
+
+  Widget _aiCard(IconData icon, String title, String subtitle,
+          List<Widget> children) =>
+      Card(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(children: [
+                Icon(icon, color: Colors.brown),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(title,
+                      style: const TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.bold)),
+                ),
+              ]),
+              const SizedBox(height: 4),
+              Text(subtitle,
+                  style: const TextStyle(color: Colors.grey, fontSize: 13)),
+              const SizedBox(height: 10),
+              ...children,
+            ],
+          ),
+        ),
+      );
+
+  Widget _aiField(TextEditingController c, String label,
+          {TextInputType? keyboard, String? hint, String? suffix}) =>
+      TextField(
+        controller: c,
+        autocorrect: false,
+        keyboardType: keyboard,
+        decoration: InputDecoration(
+          labelText: label,
+          hintText: hint,
+          suffixText: suffix,
+          border: const OutlineInputBorder(),
+          isDense: true,
+        ),
+      );
+
+  List<Widget> _aiSection() => [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(4, 8, 4, 8),
+          child: Row(children: [
+            Icon(Icons.auto_awesome, color: Colors.brown),
+            SizedBox(width: 8),
+            Text("AI (Mistral)",
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          ]),
+        ),
+
+        // Account
+        _aiCard(
+            Icons.key,
+            "Mistral API key",
+            "Used by all AI features. Stored only on this phone. Get one at console.mistral.ai",
+            [
+              TextField(
+                controller: _apiKeyCtrl,
+                obscureText: !_showKey,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: InputDecoration(
+                  labelText: 'Mistral API key',
+                  border: const OutlineInputBorder(),
+                  isDense: true,
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                        _showKey ? Icons.visibility_off : Icons.visibility),
+                    onPressed: () => setState(() => _showKey = !_showKey),
+                  ),
+                ),
+              ),
+            ]),
+        const SizedBox(height: 8),
+
+        // Shot analysis
+        _aiCard(Icons.coffee_maker, "Shot analysis",
+            "\"Analyse last shots\" on the Espresso In page.", [
+          Row(children: [
+            Expanded(flex: 3, child: _aiField(_modelCtrl, 'Model')),
+            const SizedBox(width: 8),
+            Expanded(
+              flex: 2,
+              child: _aiField(_shotCountCtrl, 'Shots to analyse',
+                  keyboard: TextInputType.number),
+            ),
+          ]),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _promptCtrl,
+            minLines: 4,
+            maxLines: 12,
+            keyboardType: TextInputType.multiline,
+            decoration: const InputDecoration(
+              labelText: 'System prompt (instructions for the AI)',
+              alignLabelWithHint: true,
+              border: OutlineInputBorder(),
+            ),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => setState(() =>
+                  _promptCtrl.text = MistralService.defaultSystemPrompt.trim()),
+              icon: const Icon(Icons.restore, size: 18),
+              label: const Text("Reset prompt"),
+            ),
+          ),
+        ]),
+        const SizedBox(height: 8),
+
+        // Bag scanner
+        _aiCard(
+            Icons.document_scanner,
+            "Bag scanner",
+            "\"Scan bag with AI\" on the Roasts page fills the form from a photo. Needs a vision model.",
+            [_aiField(_visionModelCtrl, 'Vision model')]),
+        const SizedBox(height: 8),
+
+        // Bean finder
+        _aiCard(
+            Icons.travel_explore,
+            "Bean finder",
+            "\"Find new beans\" on the Roasts page learns your taste from your roasts and shot notes, then searches European roasters (uses Mistral web search).",
+            [
+              _aiField(_finderModelCtrl, 'Model'),
+              const SizedBox(height: 8),
+              Row(children: [
+                Expanded(
+                  flex: 3,
+                  child: _aiField(_countryCtrl, 'Ships to (country)',
+                      hint: 'e.g. Netherlands'),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  flex: 2,
+                  child: _aiField(_suggestCountCtrl, 'Suggestions',
+                      keyboard: TextInputType.number),
+                ),
+              ]),
+              const SizedBox(height: 8),
+              _aiField(_budgetCtrl, 'Budget per 250 g (optional)',
+                  keyboard:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  suffix: '€'),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _finderPrefsCtrl,
+                minLines: 2,
+                maxLines: 5,
+                decoration: const InputDecoration(
+                  labelText: 'Extra preferences (optional)',
+                  hintText: 'e.g. no decaf, prefer light roasts, organic',
+                  alignLabelWithHint: true,
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ]),
+        const SizedBox(height: 8),
+        SizedBox(
+          width: double.infinity,
+          child: ElevatedButton.icon(
+            onPressed: _saveAiSettings,
+            icon: const Icon(Icons.save),
+            label: const Text("Save AI settings"),
+            style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.brown, foregroundColor: Colors.white),
+          ),
+        ),
+      ];
 
   @override
   Widget build(BuildContext context) {
@@ -273,108 +493,6 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         const SizedBox(height: 8),
 
-        // ── AI Shot Analysis (Mistral) ──
-        Card(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Row(children: [
-                  Icon(Icons.auto_awesome, color: Colors.brown),
-                  SizedBox(width: 8),
-                  Text("AI Shot Analysis (Mistral)",
-                      style:
-                          TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                ]),
-                const SizedBox(height: 4),
-                const Text(
-                    "Key is stored only on this phone. Get one at console.mistral.ai",
-                    style: TextStyle(color: Colors.grey, fontSize: 13)),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _apiKeyCtrl,
-                  obscureText: !_showKey,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  decoration: InputDecoration(
-                    labelText: 'Mistral API key',
-                    border: const OutlineInputBorder(),
-                    isDense: true,
-                    suffixIcon: IconButton(
-                      icon: Icon(
-                          _showKey ? Icons.visibility_off : Icons.visibility),
-                      onPressed: () => setState(() => _showKey = !_showKey),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Row(children: [
-                  Expanded(
-                    flex: 3,
-                    child: TextField(
-                      controller: _modelCtrl,
-                      autocorrect: false,
-                      decoration: const InputDecoration(
-                        labelText: 'Model',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    flex: 2,
-                    child: TextField(
-                      controller: _shotCountCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'Shots to analyse',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                ]),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _promptCtrl,
-                  minLines: 4,
-                  maxLines: 12,
-                  keyboardType: TextInputType.multiline,
-                  decoration: const InputDecoration(
-                    labelText: 'System prompt (instructions for the AI)',
-                    alignLabelWithHint: true,
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    TextButton.icon(
-                      onPressed: () => setState(() => _promptCtrl.text =
-                          MistralService.defaultSystemPrompt.trim()),
-                      icon: const Icon(Icons.restore, size: 18),
-                      label: const Text("Reset prompt"),
-                    ),
-                    ElevatedButton(
-                      onPressed: _saveAiSettings,
-                      style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.brown,
-                          foregroundColor: Colors.white),
-                      child: const Text("Save"),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-
         // ── Cleaning Reminder ──
         Card(
           shape:
@@ -404,6 +522,9 @@ class _SettingsPageState extends State<SettingsPage> {
             onTap: _confirmResetCounter,
           ),
         ),
+        const SizedBox(height: 16),
+
+        ..._aiSection(),
         const SizedBox(height: 16),
 
         // ── Support ──

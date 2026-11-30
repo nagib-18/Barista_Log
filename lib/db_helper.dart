@@ -178,6 +178,34 @@ class DatabaseHelper {
     return await db.query('roasts', orderBy: 'date DESC');
   }
 
+  /// One row per distinct bean (brand + blend, case/space-insensitive) taken
+  /// from the espresso log, with aggregated shot data. Read-only; used by the
+  /// AI bean finder. Best average shot rating first.
+  Future<List<Map<String, dynamic>>> getEspressoBeans() async {
+    final db = await instance.database;
+    return await db.rawQuery('''
+      SELECT TRIM(IFNULL(brand, '')) AS brand,
+             TRIM(IFNULL(blend, '')) AS blend,
+             COUNT(*) AS shots,
+             AVG(rating) AS avg_rating,
+             MAX(rating) AS best_rating,
+             MIN(rating) AS worst_rating,
+             AVG(weight_in) AS avg_dose,
+             AVG(weight_out) AS avg_yield,
+             AVG(ratio) AS avg_ratio,
+             AVG(shot_time) AS avg_time,
+             AVG(brew_temp) AS avg_temp,
+             GROUP_CONCAT(DISTINCT shot) AS drinks,
+             GROUP_CONCAT(DISTINCT roast_id) AS roast_ids,
+             MIN(date) AS first_date,
+             MAX(date) AS last_date
+      FROM home_coffee
+      WHERE TRIM(IFNULL(brand, '')) != '' OR TRIM(IFNULL(blend, '')) != ''
+      GROUP BY LOWER(TRIM(IFNULL(brand, ''))), LOWER(TRIM(IFNULL(blend, '')))
+      ORDER BY avg_rating DESC
+    ''');
+  }
+
   Future<List<Map<String, dynamic>>> getActiveRoasts() async {
     final db = await instance.database;
     return await db.query('roasts',

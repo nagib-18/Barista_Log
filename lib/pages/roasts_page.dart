@@ -1,8 +1,11 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import '../db_helper.dart';
+import '../mistral_service.dart';
+import 'bean_finder_page.dart';
 import 'map_page.dart';
 
 class RoastsPage extends StatefulWidget {
@@ -23,6 +26,7 @@ class _RoastsPageState extends State<RoastsPage> {
   List<String> _flavorTags = [];
   final flavorInputCtrl = TextEditingController();
   List<Map<String, dynamic>> roasts = [];
+  bool _scanning = false;
 
   @override
   void initState() {
@@ -77,6 +81,88 @@ class _RoastsPageState extends State<RoastsPage> {
     if (v.isEmpty) return;
     setState(() => _flavorTags.add(v));
     flavorInputCtrl.clear();
+  }
+
+  // ── AI bag scanner ──────────────────────────────────────────────────
+  Future<void> _scanBag() async {
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_camera, color: Colors.brown),
+              title: const Text('Take a photo of the bag'),
+              onTap: () => Navigator.pop(ctx, ImageSource.camera),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library, color: Colors.brown),
+              title: const Text('Choose from gallery'),
+              onTap: () => Navigator.pop(ctx, ImageSource.gallery),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (source == null) return;
+
+    final XFile? photo;
+    try {
+      // Downscaled + JPEG-compressed: small upload, still readable labels.
+      photo = await ImagePicker().pickImage(
+        source: source,
+        maxWidth: 1540,
+        maxHeight: 1540,
+        imageQuality: 85,
+      );
+    } catch (e) {
+      _snack(
+          "Couldn't open ${source == ImageSource.camera ? 'camera' : 'gallery'}: $e");
+      return;
+    }
+    if (photo == null) return;
+
+    setState(() => _scanning = true);
+    try {
+      final bytes = await photo.readAsBytes();
+      final name = photo.name.toLowerCase();
+      final mime = name.endsWith('.png')
+          ? 'image/png'
+          : name.endsWith('.webp')
+              ? 'image/webp'
+              : 'image/jpeg';
+      final r = await MistralService.scanCoffeeBag(bytes, mimeType: mime);
+      if (!mounted) return;
+      _fillForm(r);
+      _snack("Form filled from photo — check it, then tap Add Roast.");
+    } catch (e) {
+      _snack(e.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _scanning = false);
+    }
+  }
+
+  /// Fills only the fields the scan found; never saves by itself.
+  void _fillForm(BagScanResult r) {
+    String fmt(double v) =>
+        v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString();
+    if (r.brand != null) brandCtrl.text = r.brand!;
+    if (r.blend != null) blendCtrl.text = r.blend!;
+    if (r.origin != null) originCtrl.text = r.origin!;
+    if (r.region != null) regionCtrl.text = r.region!;
+    if (r.notes != null) notesCtrl.text = r.notes!;
+    if (r.weightG != null && r.weightG! > 0) weightCtrl.text = fmt(r.weightG!);
+    if (r.priceEur != null && r.priceEur! > 0) {
+      priceCtrl.text = fmt(r.priceEur!);
+    }
+    setState(() {
+      for (final f in r.flavors) {
+        if (!_flavorTags.any((t) => t.toLowerCase() == f.toLowerCase())) {
+          _flavorTags.add(f);
+        }
+      }
+    });
   }
 
   void _addRoast() async {
@@ -298,6 +384,27 @@ class _RoastsPageState extends State<RoastsPage> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: _scanning ? null : _scanBag,
+              icon: _scanning
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: Colors.brown),
+                    )
+                  : const Icon(Icons.document_scanner, color: Colors.brown),
+              label: Text(
+                _scanning ? 'Reading the bag…' : 'Scan bag with AI',
+                style: const TextStyle(color: Colors.brown),
+              ),
+            ),
+          ),
+        ),
         Row(children: [
           Expanded(child: _field(brandCtrl, 'Brand')),
           const SizedBox(width: 10),
@@ -376,17 +483,28 @@ class _RoastsPageState extends State<RoastsPage> {
           ),
         ),
         const SizedBox(height: 8),
-        Align(
-          alignment: Alignment.centerRight,
-          child: TextButton.icon(
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const MapPage()),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            TextButton.icon(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const BeanFinderPage()),
+              ),
+              icon: const Icon(Icons.travel_explore, color: Colors.brown),
+              label: const Text('Find new beans',
+                  style: TextStyle(color: Colors.brown)),
             ),
-            icon: const Icon(Icons.map_outlined, color: Colors.brown),
-            label: const Text('View Origins Map',
-                style: TextStyle(color: Colors.brown)),
-          ),
+            TextButton.icon(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const MapPage()),
+              ),
+              icon: const Icon(Icons.map_outlined, color: Colors.brown),
+              label: const Text('View Origins Map',
+                  style: TextStyle(color: Colors.brown)),
+            ),
+          ],
         ),
         const Divider(thickness: 2),
         if (roasts.isEmpty)
