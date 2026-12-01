@@ -554,7 +554,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
               SizedBox(height: 8),
               Text(
-                "Barista Log v4.0\nYour personal coffee tracking companion.",
+                "Barista Log v5.0\nYour personal coffee tracking companion.",
                 style: TextStyle(color: Colors.grey),
               ),
             ],

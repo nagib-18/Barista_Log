@@ -34,6 +34,14 @@ Future<void> _loadFonts() async {
       .load();
   await (FontLoader('MaterialIcons')..addFont(f('MaterialIcons-Regular.otf')))
       .load();
+  // Glyph fallback for symbols Roboto lacks (★, →), like Android does.
+  const dejavu = '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf';
+  if (File(dejavu).existsSync()) {
+    await (FontLoader('DejaVu Sans')
+          ..addFont(Future.value(
+              ByteData.sublistView(File(dejavu).readAsBytesSync()))))
+        .load();
+  }
 }
 
 Future<void> _seed() async {
@@ -155,12 +163,17 @@ Future<void> _seed() async {
   }
 }
 
+/// App theme plus the DejaVu glyph fallback (Android has its own).
+ThemeData _theme() {
+  final t = AppTheme.light();
+  return t.copyWith(
+      textTheme: t.textTheme.apply(fontFamilyFallback: ['DejaVu Sans']));
+}
+
 Widget _app(Widget home) => RepaintBoundary(
       key: _frame,
       child: MaterialApp(
-          debugShowCheckedModeBanner: false,
-          theme: AppTheme.light(),
-          home: home),
+          debugShowCheckedModeBanner: false, theme: _theme(), home: home),
     );
 
 Future<void> _shot(WidgetTester tester, String name) async {

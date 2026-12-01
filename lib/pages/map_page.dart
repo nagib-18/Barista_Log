@@ -241,6 +241,10 @@ class _MapPageState extends State<MapPage> {
     final maxBeans =
         _byCountry.values.fold<int>(1, (m, c) => c.beans > m ? c.beans : m);
     final points = _origins.map((o) => o.point).toList();
+    final labelStyle = Theme.of(context).textTheme.labelSmall!.copyWith(
+        fontSize: 10,
+        fontWeight: FontWeight.w700,
+        color: const Color(0xFF3E2723));
     final maxShots = _origins.fold<int>(
         1, (m, o) => o.shots.length > m ? o.shots.length : m);
 
@@ -303,10 +307,7 @@ class _MapPageState extends State<MapPage> {
                   // Label only the biggest part of the country.
                   label: identical(rings, _largest(c.rings)) ? c.name : null,
                   labelPlacement: PolygonLabelPlacement.polylabel,
-                  labelStyle: const TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFF3E2723)),
+                  labelStyle: labelStyle,
                 ),
         ]),
         MarkerLayer(markers: [
@@ -372,10 +373,8 @@ class _MapPageState extends State<MapPage> {
                 style: TextStyle(fontSize: 11, color: Colors.grey[700])),
           ]),
         );
-    return Material(
-      elevation: 3,
-      borderRadius: BorderRadius.circular(18),
-      color: Theme.of(context).colorScheme.surface.withValues(alpha: .95),
+    return DecoratedBox(
+      decoration: _floating(18, .95),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
         child: Row(children: [
@@ -401,10 +400,16 @@ class _MapPageState extends State<MapPage> {
     );
   }
 
-  Widget _legend() => Material(
-        elevation: 2,
-        borderRadius: BorderRadius.circular(12),
-        color: Theme.of(context).colorScheme.surface.withValues(alpha: .92),
+  BoxDecoration _floating(double radius, double alpha) => BoxDecoration(
+        color: Theme.of(context).colorScheme.surface.withValues(alpha: alpha),
+        borderRadius: BorderRadius.circular(radius),
+        boxShadow: const [
+          BoxShadow(color: Colors.black26, blurRadius: 8, offset: Offset(0, 2)),
+        ],
+      );
+
+  Widget _legend() => DecoratedBox(
+        decoration: _floating(12, .92),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           child: Row(mainAxisSize: MainAxisSize.min, children: [

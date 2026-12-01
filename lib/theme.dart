@@ -17,15 +17,18 @@ class AppTheme {
   static ThemeData light() {
     final scheme = ColorScheme.fromSeed(seedColor: seed);
     final radius = BorderRadius.circular(14);
+    // Derive custom text styles from the platform text theme so they keep
+    // the system font (and its glyph fallbacks).
+    final text = ThemeData(useMaterial3: true, colorScheme: scheme).textTheme;
     return ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
       scaffoldBackgroundColor: scheme.surface,
-      appBarTheme: const AppBarTheme(
+      appBarTheme: AppBarTheme(
         backgroundColor: seed,
         foregroundColor: Colors.white,
         centerTitle: false,
-        titleTextStyle: TextStyle(
+        titleTextStyle: text.titleLarge!.copyWith(
             fontSize: 20, fontWeight: FontWeight.w700, color: Colors.white),
       ),
       cardTheme: CardThemeData(
@@ -56,7 +59,8 @@ class AppTheme {
         style: FilledButton.styleFrom(
           minimumSize: const Size(0, 52),
           backgroundColor: seed,
-          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+          textStyle: text.labelLarge!
+              .copyWith(fontSize: 16, fontWeight: FontWeight.w600),
           shape: RoundedRectangleBorder(borderRadius: radius),
         ),
       ),
