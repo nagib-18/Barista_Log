@@ -518,6 +518,7 @@ class _MapPageState extends State<MapPage> {
               if ((r['region'] as String?)?.isNotEmpty == true) r['region'],
               '${shots.length} shots',
               if (bagRating != null) 'bag ${bagRating.toStringAsFixed(1)}★',
+              if (r['archived'] == 1) 'finished',
             ].join(' · '),
             style: TextStyle(color: Colors.grey[700], fontSize: 13),
           ),

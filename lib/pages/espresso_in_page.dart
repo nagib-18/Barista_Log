@@ -55,6 +55,7 @@ class _EspressoInPageState extends State<EspressoInPage> {
   List<String> _shotTypes = ['Espresso'];
   bool _customShotType = false;
   Map<String, dynamic>? _bestShot;
+  String? _lastGrind; // fallback when the best shot has no grind recorded
 
   @override
   void initState() {
@@ -102,13 +103,22 @@ class _EspressoInPageState extends State<EspressoInPage> {
 
   /// Recipe memory: best previous shot of the selected / typed bean.
   Future<void> _lookupBest([String? _]) async {
-    final best = await DatabaseHelper.instance.getBestShot(
+    final db = DatabaseHelper.instance;
+    final best = await db.getBestShot(
+      roastId: _selectedRoastId,
+      brand: brandCtrl.text,
+      blend: blendCtrl.text,
+    );
+    final lastGrind = await db.getLastGrind(
       roastId: _selectedRoastId,
       brand: brandCtrl.text,
       blend: blendCtrl.text,
     );
     if (!mounted) return;
-    setState(() => _bestShot = best);
+    setState(() {
+      _bestShot = best;
+      _lastGrind = lastGrind;
+    });
   }
 
   void _useRecipe(Map<String, dynamic> s) {
@@ -118,9 +128,8 @@ class _EspressoInPageState extends State<EspressoInPage> {
     // Only what you set before pulling the shot. Yield and time are results
     // that differ every shot, so they stay empty (shown as a target instead).
     if (s['weight_in'] != null) weightInCtrl.text = f(s['weight_in']);
-    if ((s['grind_setting'] ?? '').toString().isNotEmpty) {
-      grindCtrl.text = s['grind_setting'].toString();
-    }
+    final grind = _grindFor(s);
+    if (grind != null) grindCtrl.text = grind;
     if (s['brew_temp'] != null) brewTempCtrl.text = f(s['brew_temp']);
     if ((s['shot'] ?? '').toString().isNotEmpty) {
       shotCtrl.text = s['shot'].toString();
@@ -202,6 +211,7 @@ class _EspressoInPageState extends State<EspressoInPage> {
         _selectedRoastId = null;
         _tasteTag = null;
         _bestShot = null;
+        _lastGrind = null;
         _customShotType = false;
       });
       _loadDefaultTemp();
@@ -330,6 +340,7 @@ class _EspressoInPageState extends State<EspressoInPage> {
       setState(() {
         _selectedRoastId = null;
         _bestShot = null;
+        _lastGrind = null;
       });
       brandCtrl.clear();
       blendCtrl.clear();
@@ -583,6 +594,13 @@ class _EspressoInPageState extends State<EspressoInPage> {
     );
   }
 
+  /// Grind of the best shot, or the last grind used for this bean.
+  String? _grindFor(Map<String, dynamic> s) {
+    final g = (s['grind_setting'] ?? '').toString().trim();
+    if (g.isNotEmpty) return g;
+    return (_lastGrind ?? '').isEmpty ? null : _lastGrind;
+  }
+
   /// "aim for 36 g in 26 s" from the best shot's results, if recorded.
   String? _target(Map<String, dynamic> s) {
     final out = s['weight_out'], time = s['shot_time'];
@@ -598,8 +616,9 @@ class _EspressoInPageState extends State<EspressoInPage> {
     // What "Use this" fills in…
     final parts = [
       if (s['weight_in'] != null) '${n(s['weight_in'])} g in',
-      if ((s['grind_setting'] ?? '').toString().isNotEmpty)
-        'grind ${s['grind_setting']}',
+      if (_grindFor(s) != null)
+        'grind ${_grindFor(s)}'
+            '${(s['grind_setting'] ?? '').toString().trim().isEmpty ? ' (last used)' : ''}',
       if (s['brew_temp'] != null) '${n(s['brew_temp'])} °C',
     ];
     // …and what that shot produced, as a target only.

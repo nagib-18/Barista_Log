@@ -57,6 +57,7 @@ class CsvBackup {
     'origin': 'text',
     'origin_lat': 'num',
     'origin_lng': 'num',
+    'archived': 'int',
   };
 
   // Header aliases from the old pretty exports (normalised -> column).

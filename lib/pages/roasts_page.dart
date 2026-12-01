@@ -27,6 +27,8 @@ class _RoastsPageState extends State<RoastsPage> {
   List<String> _flavorTags = [];
   final flavorInputCtrl = TextEditingController();
   List<Map<String, dynamic>> roasts = [];
+  List<Map<String, dynamic>> _finished = [];
+  bool _showFinished = false;
   bool _scanning = false;
   bool _showForm = false;
 
@@ -50,9 +52,13 @@ class _RoastsPageState extends State<RoastsPage> {
   }
 
   Future<void> _refresh() async {
-    final data = await DatabaseHelper.instance.getRoasts();
+    final data = await DatabaseHelper.instance.getShelfRoasts();
+    final finished = await DatabaseHelper.instance.getFinishedRoasts();
     if (!mounted) return;
-    setState(() => roasts = data);
+    setState(() {
+      roasts = data;
+      _finished = finished;
+    });
   }
 
   Future<(double, double)?> _geocode(String query) async {
@@ -227,10 +233,26 @@ class _RoastsPageState extends State<RoastsPage> {
     }
   }
 
-  void _deleteRoast(int id) async {
-    await DatabaseHelper.instance.deleteRoast(id);
-    _refresh();
-    _snack("Roast deleted!");
+  /// Finishing hides a bag from the shelf and the shot dropdown but keeps
+  /// it (and its shots) for the coffee passport, stats and AI.
+  Future<void> _setFinished(Map<String, dynamic> r, bool finished) async {
+    final id = r['id'] as int;
+    await DatabaseHelper.instance.setRoastFinished(id, finished);
+    await _refresh();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(finished
+          ? '${r['blend'] ?? 'Bag'} finished — still in your passport'
+          : '${r['blend'] ?? 'Bag'} is back on the shelf'),
+      action: SnackBarAction(
+        label: 'Undo',
+        onPressed: () async {
+          await DatabaseHelper.instance.setRoastFinished(id, !finished);
+          _refresh();
+        },
+      ),
+    ));
   }
 
   void _editRating(Map<String, dynamic> roast) {
@@ -460,12 +482,28 @@ class _RoastsPageState extends State<RoastsPage> {
           Padding(
             padding: const EdgeInsets.only(top: 32),
             child: Center(
-              child: Text("No bags yet.\nScan your first bag of coffee above!",
+              child: Text(
+                  _finished.isEmpty
+                      ? "No bags yet.\nScan your first bag of coffee above!"
+                      : "All bags finished.\nTime for a new one!",
                   textAlign: TextAlign.center,
                   style: TextStyle(color: cs.onSurfaceVariant)),
             ),
           ),
         ...roasts.map(_buildRoastTile),
+
+        // Finished bags: out of the way, but never deleted.
+        if (_finished.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          TextButton.icon(
+            onPressed: () => setState(() => _showFinished = !_showFinished),
+            icon: Icon(_showFinished ? Icons.expand_less : Icons.expand_more),
+            label: Text('Finished bags (${_finished.length})'),
+          ),
+          if (_showFinished)
+            ..._finished
+                .map((r) => Opacity(opacity: .65, child: _buildRoastTile(r))),
+        ],
       ],
     );
   }
@@ -671,11 +709,18 @@ class _RoastsPageState extends State<RoastsPage> {
               PopupMenuButton<String>(
                 onSelected: (v) {
                   if (v == 'edit') _editNotes(r);
-                  if (v == 'delete') _deleteRoast(r['id']);
+                  if (v == 'finish') _setFinished(r, true);
+                  if (v == 'restore') _setFinished(r, false);
                 },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'edit', child: Text('Edit details')),
-                  PopupMenuItem(value: 'delete', child: Text('Delete')),
+                itemBuilder: (_) => [
+                  const PopupMenuItem(
+                      value: 'edit', child: Text('Edit details')),
+                  if (r['archived'] == 1)
+                    const PopupMenuItem(
+                        value: 'restore', child: Text('Put back on shelf'))
+                  else
+                    const PopupMenuItem(
+                        value: 'finish', child: Text('Finish bag')),
                 ],
               ),
             ]),

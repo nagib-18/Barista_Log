@@ -18,7 +18,7 @@ class DatabaseHelper {
     final path = join(dbPath, filePath);
     return await openDatabase(
       path,
-      version: 5,
+      version: 6,
       onCreate: _createDB,
       onUpgrade: _onUpgrade,
       onConfigure: (db) async {
@@ -70,7 +70,8 @@ class DatabaseHelper {
         rating REAL, notes TEXT, date TEXT,
         total_weight REAL, remaining_weight REAL,
         region TEXT, flavor_profile TEXT, price REAL,
-        origin TEXT, origin_lat REAL, origin_lng REAL
+        origin TEXT, origin_lat REAL, origin_lng REAL,
+        archived INTEGER NOT NULL DEFAULT 0
       )
     ''');
     await db.execute('''
@@ -115,6 +116,11 @@ class DatabaseHelper {
       await _addCol(db, 'roasts', 'origin', 'TEXT');
       await _addCol(db, 'roasts', 'origin_lat', 'REAL');
       await _addCol(db, 'roasts', 'origin_lng', 'REAL');
+    }
+    if (oldVersion < 6) {
+      // "Finished" bags: hidden from the shelf and shot dropdown, but kept
+      // for the coffee passport, stats and AI. Existing bags default to 0.
+      await _addCol(db, 'roasts', 'archived', 'INTEGER NOT NULL DEFAULT 0');
     }
   }
 
@@ -235,6 +241,34 @@ class DatabaseHelper {
     return r.isEmpty ? null : r.first;
   }
 
+  /// Most recent grind setting used for a bean (by roast id or brand +
+  /// blend). Read-only.
+  Future<String?> getLastGrind(
+      {int? roastId, String? brand, String? blend}) async {
+    final db = await instance.database;
+    final b = (brand ?? '').trim().toLowerCase();
+    final l = (blend ?? '').trim().toLowerCase();
+    final byName = b.isNotEmpty || l.isNotEmpty;
+    if (roastId == null && !byName) return null;
+    final where = [
+      if (roastId != null) 'roast_id = ?',
+      if (byName)
+        "(LOWER(TRIM(IFNULL(brand, ''))) = ? AND LOWER(TRIM(IFNULL(blend, ''))) = ?)",
+    ].join(' OR ');
+    final r = await db.query(
+      'home_coffee',
+      columns: ['grind_setting'],
+      where: "($where) AND TRIM(IFNULL(grind_setting, '')) != ''",
+      whereArgs: [
+        if (roastId != null) roastId,
+        if (byName) ...[b, l]
+      ],
+      orderBy: 'date DESC',
+      limit: 1,
+    );
+    return r.isEmpty ? null : (r.first['grind_setting'] as String).trim();
+  }
+
   /// Most used shot types, most frequent first. Read-only.
   Future<List<String>> getTopShotTypes(int limit) async {
     final db = await instance.database;
@@ -295,7 +329,30 @@ class DatabaseHelper {
   Future<List<Map<String, dynamic>>> getActiveRoasts() async {
     final db = await instance.database;
     return await db.query('roasts',
-        where: 'remaining_weight > 0', orderBy: 'date DESC');
+        where: 'remaining_weight > 0 AND IFNULL(archived, 0) = 0',
+        orderBy: 'date DESC');
+  }
+
+  /// Bags on the shelf (not finished), newest first.
+  Future<List<Map<String, dynamic>>> getShelfRoasts() async {
+    final db = await instance.database;
+    return await db.query('roasts',
+        where: 'IFNULL(archived, 0) = 0', orderBy: 'date DESC');
+  }
+
+  /// Finished bags: kept for the passport/stats, hidden elsewhere.
+  Future<List<Map<String, dynamic>>> getFinishedRoasts() async {
+    final db = await instance.database;
+    return await db.query('roasts',
+        where: 'IFNULL(archived, 0) = 1', orderBy: 'date DESC');
+  }
+
+  /// Marks a bag finished (true) or puts it back on the shelf (false).
+  /// Nothing is deleted.
+  Future<int> setRoastFinished(int roastId, bool finished) async {
+    final db = await instance.database;
+    return await db.update('roasts', {'archived': finished ? 1 : 0},
+        where: 'id = ?', whereArgs: [roastId]);
   }
 
   Future<List<Map<String, dynamic>>> getRoastsWithCoords() async {

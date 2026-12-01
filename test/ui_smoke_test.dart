@@ -116,6 +116,7 @@ Future<void> _seed() async {
       'region': i == 0 ? 'Hambela' : null,
       'date': ago(40 - i * 7),
       'notes': i == 3 ? 'Washed · light roast' : null,
+      'archived': i == 3 ? 1 : 0, // the Kenya bag is finished
     }));
   }
   final tags = ['Balanced', 'Slightly Sour', 'Balanced', 'Bitter', 'Sour'];
@@ -215,11 +216,25 @@ void main() {
       await _shot(tester, e.value);
     }
 
+    // Beans tab: finished bags are tucked away, not deleted.
+    await tester.tap(find.text('Beans').last);
+    await _settle(tester);
+    await tester.scrollUntilVisible(find.text('Finished bags (1)'), 300,
+        scrollable: find.byType(Scrollable).first);
+    expect(find.text('Finished bags (1)'), findsOneWidget);
+    expect(find.text('Kenya Nyeri AA'), findsNothing); // hidden until opened
+    await tester.tap(find.text('Finished bags (1)'));
+    await _settle(tester);
+    expect(find.text('Kenya Nyeri AA'), findsOneWidget);
+    await _shot(tester, '4b_finished_bags');
+
     // Recipe memory appears after picking a bag.
     await tester.tap(find.text('Home').last);
     await _settle(tester);
     await tester.tap(find.byType(DropdownButtonFormField<int?>));
     await _settle(tester);
+    // Finished bags are not offered for new shots.
+    expect(find.textContaining('Kenya Nyeri'), findsNothing);
     await tester.tap(find.textContaining('Ethiopia Guji').last);
     await _settle(tester);
     expect(find.textContaining('Your best'), findsOneWidget);
@@ -258,6 +273,8 @@ void main() {
     await tester.runAsync(() => Future.delayed(const Duration(seconds: 1)));
     await _settle(tester);
     expect(find.text('countries'), findsOneWidget);
+    // The finished Kenya bag still counts in the passport: 4 countries.
+    expect(find.text('4'), findsNWidgets(2));
     await _shot(tester, '6_map');
     await tester.tap(find.text('2').first); // the Guji pin (2 bags)
     await _settle(tester);
