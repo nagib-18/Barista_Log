@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../db_helper.dart';
 import '../theme.dart';
 
@@ -239,13 +238,14 @@ class _MapPageState extends State<MapPage> {
       );
 
   Widget _map() {
-    final cs = Theme.of(context).colorScheme;
     final maxBeans =
         _byCountry.values.fold<int>(1, (m, c) => c.beans > m ? c.beans : m);
     final points = _origins.map((o) => o.point).toList();
     final maxShots = _origins.fold<int>(
         1, (m, o) => o.shots.length > m ? o.shots.length : m);
 
+    // The whole map is drawn from the bundled country outlines: no tile
+    // server, no API key, works offline.
     return FlutterMap(
       options: MapOptions(
         initialCameraFit: CameraFit.coordinates(
@@ -253,21 +253,27 @@ class _MapPageState extends State<MapPage> {
           padding: const EdgeInsets.fromLTRB(48, 110, 48, 80),
           maxZoom: points.length == 1 ? 4 : 5,
         ),
-        minZoom: 1.5,
-        maxZoom: 12,
-        backgroundColor: const Color(0xFFE8EEF1),
+        minZoom: 1,
+        maxZoom: 6, // outlines are 1:110m, they get blocky beyond this
+        backgroundColor: const Color(0xFFDCEBF2), // sea
         interactionOptions: const InteractionOptions(
           flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
         ),
       ),
       children: [
-        TileLayer(
-          urlTemplate:
-              'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
-          subdomains: const ['a', 'b', 'c', 'd'],
-          retinaMode: RetinaMode.isHighDensity(context),
-          userAgentPackageName: 'com.example.barista_log',
-        ),
+        // Land
+        PolygonLayer(polygons: [
+          for (final c in _countries)
+            if (c.name != 'Antarctica')
+              for (final rings in c.rings)
+                Polygon(
+                  points: rings.first,
+                  holePointsList: rings.length > 1 ? rings.sublist(1) : null,
+                  color: const Color(0xFFF7F3EF),
+                  borderColor: const Color(0xFFD7CCC8),
+                  borderStrokeWidth: .6,
+                ),
+        ]),
         // The coffee belt: between the tropics, where coffee grows.
         PolygonLayer(polygons: [
           Polygon(
@@ -277,12 +283,12 @@ class _MapPageState extends State<MapPage> {
               LatLng(-23.44, 180),
               LatLng(-23.44, -180),
             ],
-            color: const Color(0xFFFFB300).withValues(alpha: .07),
-            borderColor: const Color(0xFFFFB300).withValues(alpha: .35),
+            color: const Color(0xFFFFB300).withValues(alpha: .08),
+            borderColor: const Color(0xFFFFB300).withValues(alpha: .45),
             borderStrokeWidth: 1,
           ),
         ]),
-        // Countries you've had beans from, darker = more bags.
+        // Countries you've had beans from, darker = more bags, with names.
         PolygonLayer(polygons: [
           for (final c in _countries)
             if (_byCountry[c.name] != null)
@@ -291,9 +297,16 @@ class _MapPageState extends State<MapPage> {
                   points: rings.first,
                   holePointsList: rings.length > 1 ? rings.sublist(1) : null,
                   color: AppTheme.seed.withValues(
-                      alpha: .18 + .42 * _byCountry[c.name]!.beans / maxBeans),
-                  borderColor: AppTheme.seed.withValues(alpha: .8),
+                      alpha: .25 + .45 * _byCountry[c.name]!.beans / maxBeans),
+                  borderColor: AppTheme.seed,
                   borderStrokeWidth: 1.2,
+                  // Label only the biggest part of the country.
+                  label: identical(rings, _largest(c.rings)) ? c.name : null,
+                  labelPlacement: PolygonLabelPlacement.polylabel,
+                  labelStyle: const TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF3E2723)),
                 ),
         ]),
         MarkerLayer(markers: [
@@ -332,27 +345,12 @@ class _MapPageState extends State<MapPage> {
               );
             }()
         ]),
-        // Collapsible credits (an ⓘ button): never overflows narrow screens.
-        RichAttributionWidget(
-          popupBackgroundColor: cs.surface,
-          attributions: [
-            TextSourceAttribution(
-              'OpenStreetMap contributors',
-              onTap: () => launchUrl(
-                  Uri.parse('https://www.openstreetmap.org/copyright'),
-                  mode: LaunchMode.externalApplication),
-            ),
-            TextSourceAttribution(
-              'CARTO',
-              onTap: () => launchUrl(
-                  Uri.parse('https://carto.com/attributions'),
-                  mode: LaunchMode.externalApplication),
-            ),
-          ],
-        ),
       ],
     );
   }
+
+  static List<List<LatLng>> _largest(List<List<List<LatLng>>> rings) =>
+      rings.reduce((a, b) => a.first.length >= b.first.length ? a : b);
 
   Widget _statsStrip() {
     String? favourite;
