@@ -115,9 +115,9 @@ class _EspressoInPageState extends State<EspressoInPage> {
     String f(dynamic v) => v is num
         ? (v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString())
         : '';
+    // Only what you set before pulling the shot. Yield and time are results
+    // that differ every shot, so they stay empty (shown as a target instead).
     if (s['weight_in'] != null) weightInCtrl.text = f(s['weight_in']);
-    if (s['weight_out'] != null) weightOutCtrl.text = f(s['weight_out']);
-    if (s['shot_time'] != null) shotTimeCtrl.text = f(s['shot_time']);
     if ((s['grind_setting'] ?? '').toString().isNotEmpty) {
       grindCtrl.text = s['grind_setting'].toString();
     }
@@ -126,7 +126,10 @@ class _EspressoInPageState extends State<EspressoInPage> {
       shotCtrl.text = s['shot'].toString();
     }
     _calcRatio();
-    _snack('Recipe filled in — adjust and log.');
+    final target = _target(s);
+    _snack(target == null
+        ? 'Dose, grind and temp filled in.'
+        : 'Dose, grind and temp filled in — $target.');
   }
 
   void _calcRatio() {
@@ -580,17 +583,27 @@ class _EspressoInPageState extends State<EspressoInPage> {
     );
   }
 
+  /// "aim for 36 g in 26 s" from the best shot's results, if recorded.
+  String? _target(Map<String, dynamic> s) {
+    final out = s['weight_out'], time = s['shot_time'];
+    if (out == null && time == null) return null;
+    final g = out is num ? '${out.toStringAsFixed(1)} g' : null;
+    final t = time is num ? '${time.round()} s' : null;
+    return 'aim for ${[g, t].whereType<String>().join(' in ')}';
+  }
+
   Widget _recipeMemory(Map<String, dynamic> s) {
     final cs = Theme.of(context).colorScheme;
     String n(dynamic v) => v is num ? v.toStringAsFixed(1) : '?';
+    // What "Use this" fills in…
     final parts = [
-      if (s['weight_in'] != null || s['weight_out'] != null)
-        '${n(s['weight_in'])} → ${n(s['weight_out'])} g',
-      if (s['shot_time'] != null) '${s['shot_time']} s',
+      if (s['weight_in'] != null) '${n(s['weight_in'])} g in',
       if ((s['grind_setting'] ?? '').toString().isNotEmpty)
         'grind ${s['grind_setting']}',
       if (s['brew_temp'] != null) '${n(s['brew_temp'])} °C',
     ];
+    // …and what that shot produced, as a target only.
+    final target = _target(s);
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
       decoration: BoxDecoration(
@@ -609,8 +622,15 @@ class _EspressoInPageState extends State<EspressoInPage> {
                   style: TextStyle(
                       fontWeight: FontWeight.w800,
                       color: cs.onTertiaryContainer)),
-              Text(parts.join(' · '),
-                  style: TextStyle(color: cs.onTertiaryContainer)),
+              if (parts.isNotEmpty)
+                Text(parts.join(' · '),
+                    style: TextStyle(color: cs.onTertiaryContainer)),
+              if (target != null)
+                Text(target[0].toUpperCase() + target.substring(1),
+                    style: TextStyle(
+                        fontSize: 12.5,
+                        fontStyle: FontStyle.italic,
+                        color: cs.onTertiaryContainer)),
             ],
           ),
         ),

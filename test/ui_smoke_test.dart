@@ -224,6 +224,19 @@ void main() {
     await _settle(tester);
     expect(find.textContaining('Your best'), findsOneWidget);
     await _shot(tester, '2b_recipe_memory');
+
+    // "Use this" fills only the inputs (dose, grind, temp), never the
+    // results that change every shot (yield, time).
+    await tester.tap(find.text('Use this'));
+    await _settle(tester);
+    String field(String label) => tester
+        .widget<TextField>(find.widgetWithText(TextField, label))
+        .controller!
+        .text;
+    expect(field('Dose'), isNotEmpty);
+    expect(field('Grind'), isNotEmpty);
+    expect(field('Yield'), isEmpty);
+    expect(field('Time'), isEmpty);
   });
 
   testWidgets('coffee passport map renders', (tester) async {
