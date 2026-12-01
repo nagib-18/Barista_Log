@@ -6,6 +6,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import '../db_helper.dart';
 import '../mistral_service.dart';
+import '../theme.dart';
+import '../today_service.dart';
 
 const _tasteTags = [
   'Sour',
@@ -50,6 +52,9 @@ class _EspressoInPageState extends State<EspressoInPage> {
   int? _selectedRoastId;
   List<Map<String, dynamic>> logs = [];
   List<Map<String, dynamic>> roasts = [];
+  List<String> _shotTypes = ['Espresso'];
+  bool _customShotType = false;
+  Map<String, dynamic>? _bestShot;
 
   @override
   void initState() {
@@ -81,11 +86,47 @@ class _EspressoInPageState extends State<EspressoInPage> {
   Future<void> _refresh() async {
     final data = await DatabaseHelper.instance.getHomeLogs();
     final roastData = await DatabaseHelper.instance.getActiveRoasts();
+    final types = await DatabaseHelper.instance.getTopShotTypes(5);
     if (!mounted) return;
     setState(() {
       logs = data;
       roasts = roastData;
+      _shotTypes = [
+        ...types,
+        if (!types.any((t) => t.toLowerCase() == 'espresso')) 'Espresso',
+      ];
+      // Pre-select the usual drink so logging is one tap less.
+      if (shotCtrl.text.isEmpty) shotCtrl.text = _shotTypes.first;
     });
+  }
+
+  /// Recipe memory: best previous shot of the selected / typed bean.
+  Future<void> _lookupBest([String? _]) async {
+    final best = await DatabaseHelper.instance.getBestShot(
+      roastId: _selectedRoastId,
+      brand: brandCtrl.text,
+      blend: blendCtrl.text,
+    );
+    if (!mounted) return;
+    setState(() => _bestShot = best);
+  }
+
+  void _useRecipe(Map<String, dynamic> s) {
+    String f(dynamic v) => v is num
+        ? (v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString())
+        : '';
+    if (s['weight_in'] != null) weightInCtrl.text = f(s['weight_in']);
+    if (s['weight_out'] != null) weightOutCtrl.text = f(s['weight_out']);
+    if (s['shot_time'] != null) shotTimeCtrl.text = f(s['shot_time']);
+    if ((s['grind_setting'] ?? '').toString().isNotEmpty) {
+      grindCtrl.text = s['grind_setting'].toString();
+    }
+    if (s['brew_temp'] != null) brewTempCtrl.text = f(s['brew_temp']);
+    if ((s['shot'] ?? '').toString().isNotEmpty) {
+      shotCtrl.text = s['shot'].toString();
+    }
+    _calcRatio();
+    _snack('Recipe filled in — adjust and log.');
   }
 
   void _calcRatio() {
@@ -97,9 +138,6 @@ class _EspressoInPageState extends State<EspressoInPage> {
           : null;
     });
   }
-
-  String _formatSeconds(int s) =>
-      '${(s ~/ 60).toString().padLeft(2, '0')}:${(s % 60).toString().padLeft(2, '0')}';
 
   void _addCoffee() async {
     if (shotCtrl.text.isEmpty) {
@@ -147,7 +185,7 @@ class _EspressoInPageState extends State<EspressoInPage> {
         if (count > 0 && count % 120 == 0 && mounted) _cleaningAlert(count);
       }
 
-      shotCtrl.clear();
+      // Keep the shot type: you usually pull the same drink again.
       brandCtrl.clear();
       blendCtrl.clear();
       reviewCtrl.clear();
@@ -160,9 +198,12 @@ class _EspressoInPageState extends State<EspressoInPage> {
         _ratio = null;
         _selectedRoastId = null;
         _tasteTag = null;
+        _bestShot = null;
+        _customShotType = false;
       });
       _loadDefaultTemp();
       _refresh();
+      TodayService.refresh();
       _snack("Shot logged!");
     } catch (e) {
       _snack("Error saving shot: $e");
@@ -178,6 +219,7 @@ class _EspressoInPageState extends State<EspressoInPage> {
     }
     await DatabaseHelper.instance.deleteItem(item['id'], 'home_coffee');
     _refresh();
+    TodayService.refresh();
     _snack("Deleted!");
   }
 
@@ -282,7 +324,10 @@ class _EspressoInPageState extends State<EspressoInPage> {
 
   void _onRoastSelected(int? id) {
     if (id == null) {
-      setState(() => _selectedRoastId = null);
+      setState(() {
+        _selectedRoastId = null;
+        _bestShot = null;
+      });
       brandCtrl.clear();
       blendCtrl.clear();
       return;
@@ -291,6 +336,7 @@ class _EspressoInPageState extends State<EspressoInPage> {
     setState(() => _selectedRoastId = id);
     brandCtrl.text = roast['brand'] ?? '';
     blendCtrl.text = roast['blend'] ?? '';
+    _lookupBest();
   }
 
   void _snack(String msg) =>
@@ -312,165 +358,199 @@ class _EspressoInPageState extends State<EspressoInPage> {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
-        DropdownButtonFormField<int?>(
-          value: _selectedRoastId,
-          decoration: const InputDecoration(
-            labelText: 'Select Roast (optional)',
-            border: OutlineInputBorder(),
-          ),
-          items: [
-            const DropdownMenuItem<int?>(value: null, child: Text('None')),
-            ...roasts.map((r) => DropdownMenuItem<int?>(
-                  value: r['id'] as int,
-                  child: Text(
-                      '${r['brand'] ?? ''} – ${r['blend'] ?? ''} (${(r['remaining_weight'] as num?)?.toStringAsFixed(1) ?? '?'}g)'),
-                )),
+        // ── Coffee ──
+        SectionCard(
+          icon: Icons.inventory_2_outlined,
+          title: 'Coffee',
+          children: [
+            DropdownButtonFormField<int?>(
+              value: _selectedRoastId,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Bag (optional)'),
+              items: [
+                const DropdownMenuItem<int?>(
+                    value: null, child: Text('No bag selected')),
+                ...roasts.map((r) => DropdownMenuItem<int?>(
+                      value: r['id'] as int,
+                      child: Text(
+                          '${r['brand'] ?? ''} – ${r['blend'] ?? ''} (${(r['remaining_weight'] as num?)?.toStringAsFixed(0) ?? '?'} g left)',
+                          overflow: TextOverflow.ellipsis),
+                    )),
+              ],
+              onChanged: _onRoastSelected,
+            ),
+            if (_selectedRoastId == null) ...[
+              const SizedBox(height: 10),
+              Row(children: [
+                Expanded(
+                    child: _field(brandCtrl, 'Brand', onChanged: _lookupBest)),
+                const SizedBox(width: 10),
+                Expanded(
+                    child: _field(blendCtrl, 'Blend', onChanged: _lookupBest)),
+              ]),
+            ],
+            if (_bestShot != null) ...[
+              const SizedBox(height: 12),
+              _recipeMemory(_bestShot!),
+            ],
           ],
-          onChanged: _onRoastSelected,
+        ),
+
+        // ── Recipe ──
+        SectionCard(
+          icon: Icons.tune,
+          title: 'Recipe',
+          trailing: _ratio != null
+              ? Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: cs.primaryContainer,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text('1 : ${_ratio!.toStringAsFixed(1)}',
+                      style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: cs.onPrimaryContainer)),
+                )
+              : null,
+          children: [
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final t in _shotTypes)
+                ChoiceChip(
+                  label: Text(t),
+                  selected:
+                      shotCtrl.text.trim().toLowerCase() == t.toLowerCase(),
+                  onSelected: (_) => setState(() => shotCtrl.text = t),
+                ),
+              ActionChip(
+                avatar: const Icon(Icons.edit, size: 16),
+                label: const Text('Other'),
+                onPressed: () => setState(() {
+                  _customShotType = true;
+                  shotCtrl.clear();
+                }),
+              ),
+            ]),
+            if (_customShotType ||
+                (shotCtrl.text.isNotEmpty &&
+                    !_shotTypes.any((t) =>
+                        t.toLowerCase() ==
+                        shotCtrl.text.trim().toLowerCase()))) ...[
+              const SizedBox(height: 10),
+              _field(shotCtrl, 'Shot type', onChanged: (_) => setState(() {})),
+            ],
+            const SizedBox(height: 12),
+            Row(children: [
+              Expanded(child: _numField(weightInCtrl, 'Dose', suffix: 'g')),
+              const SizedBox(width: 8),
+              Expanded(child: _numField(weightOutCtrl, 'Yield', suffix: 'g')),
+              const SizedBox(width: 8),
+              Expanded(
+                child:
+                    _numField(shotTimeCtrl, 'Time', suffix: 's', ratio: false),
+              ),
+            ]),
+            const SizedBox(height: 10),
+            Row(children: [
+              Expanded(child: _field(grindCtrl, 'Grind')),
+              const SizedBox(width: 8),
+              Expanded(
+                child:
+                    _numField(brewTempCtrl, 'Temp', suffix: '°C', ratio: false),
+              ),
+            ]),
+          ],
+        ),
+
+        // ── Taste ──
+        SectionCard(
+          icon: Icons.restaurant_outlined,
+          title: 'How did it taste?',
+          children: [
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: _tasteTags.map((tag) {
+                final selected = _tasteTag == tag;
+                return ChoiceChip(
+                  label: Text(tag),
+                  selected: selected,
+                  selectedColor: tag == 'Balanced'
+                      ? Colors.green[100]
+                      : tag.contains('Bitter')
+                          ? Colors.orange[100]
+                          : Colors.blue[100],
+                  onSelected: (_) =>
+                      setState(() => _tasteTag = selected ? null : tag),
+                );
+              }).toList(),
+            ),
+            if (_tasteTag != null && _tasteTag != 'Balanced') ...[
+              const SizedBox(height: 8),
+              Wrap(spacing: 6, runSpacing: 6, children: [
+                for (final s in _dialInSuggestions[_tasteTag] ?? [])
+                  Chip(
+                    avatar: Icon(Icons.tips_and_updates,
+                        size: 14, color: cs.primary),
+                    label: Text(s, style: const TextStyle(fontSize: 12)),
+                    visualDensity: VisualDensity.compact,
+                  ),
+              ]),
+            ],
+            if (_tasteTag == 'Balanced')
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Row(children: [
+                  const Icon(Icons.check_circle, color: Colors.green, size: 18),
+                  const SizedBox(width: 6),
+                  Text('Recipe locked in!',
+                      style: TextStyle(
+                          color: Colors.green[700],
+                          fontWeight: FontWeight.bold)),
+                ]),
+              ),
+            const SizedBox(height: 8),
+            Row(children: [
+              Expanded(
+                child: Slider(
+                  value: _rating,
+                  min: 1,
+                  max: 5,
+                  divisions: 8,
+                  label: _rating.toStringAsFixed(1),
+                  onChanged: (v) => setState(() => _rating = v),
+                ),
+              ),
+              Container(
+                width: 56,
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                decoration: BoxDecoration(
+                  color: AppTheme.ratingColor(_rating),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                alignment: Alignment.center,
+                child: Text('${_rating.toStringAsFixed(1)} ★',
+                    style: const TextStyle(
+                        color: Colors.white, fontWeight: FontWeight.w800)),
+              ),
+            ]),
+            const SizedBox(height: 4),
+            _field(reviewCtrl, 'Notes (what did you taste?)'),
+          ],
         ),
         const SizedBox(height: 8),
 
-        _field(shotCtrl, 'Shot Type *'),
-
-        Row(children: [
-          Expanded(child: _field(brandCtrl, 'Brand')),
-          const SizedBox(width: 10),
-          Expanded(child: _field(blendCtrl, 'Blend')),
-        ]),
-
-        Row(children: [
-          Expanded(child: _numField(weightInCtrl, 'Dose In (g)')),
-          const SizedBox(width: 10),
-          Expanded(child: _numField(weightOutCtrl, 'Yield Out (g)')),
-        ]),
-        if (_ratio != null)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Text(
-              'Ratio  1 : ${_ratio!.toStringAsFixed(1)}',
-              style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16,
-                  color: Colors.brown),
-            ),
-          ),
-
-        Row(children: [
-          Expanded(child: _field(grindCtrl, 'Grind Setting')),
-          const SizedBox(width: 10),
-          Expanded(child: _numField(brewTempCtrl, 'Brew Temp (°C)')),
-        ]),
-
-        // Manual shot time entry
-        Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: TextField(
-            controller: shotTimeCtrl,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: InputDecoration(
-              labelText: 'Shot Time (seconds)',
-              border: const OutlineInputBorder(),
-              prefixIcon: const Icon(Icons.timer, color: Colors.brown),
-              hintText: 'e.g. 27',
-              suffixText: 's',
-              helperText: shotTimeCtrl.text.isNotEmpty
-                  ? _formatSeconds(
-                      double.tryParse(shotTimeCtrl.text.replaceAll(',', '.'))
-                              ?.round() ??
-                          0)
-                  : null,
-            ),
-            onChanged: (_) => setState(() {}),
-          ),
+        FilledButton.icon(
+          onPressed: _addCoffee,
+          icon: const Icon(Icons.check),
+          label: const Text('Log shot'),
         ),
-
-        _field(reviewCtrl, 'Review'),
-
-        // Taste tag — dial-in outcome picker
-        Padding(
-          padding: const EdgeInsets.only(bottom: 4),
-          child: Text('Taste Outcome (optional)',
-              style: TextStyle(color: Colors.grey[700], fontSize: 13)),
-        ),
-        Wrap(
-          spacing: 6,
-          runSpacing: 4,
-          children: _tasteTags.map((tag) {
-            final selected = _tasteTag == tag;
-            return ChoiceChip(
-              label: Text(tag),
-              selected: selected,
-              selectedColor: tag == 'Balanced'
-                  ? Colors.green[100]
-                  : tag.contains('Bitter')
-                      ? Colors.orange[100]
-                      : Colors.blue[100],
-              onSelected: (_) =>
-                  setState(() => _tasteTag = selected ? null : tag),
-              labelStyle: TextStyle(
-                  color: selected ? Colors.brown[900] : null,
-                  fontWeight: selected ? FontWeight.bold : FontWeight.normal),
-            );
-          }).toList(),
-        ),
-        if (_tasteTag != null && _tasteTag != 'Balanced') ...[
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 6,
-            runSpacing: 4,
-            children: [
-              for (final s in _dialInSuggestions[_tasteTag] ?? [])
-                Chip(
-                  avatar: const Icon(Icons.tips_and_updates,
-                      size: 14, color: Colors.brown),
-                  label: Text(s, style: const TextStyle(fontSize: 12)),
-                  backgroundColor: Colors.brown[50],
-                ),
-            ],
-          ),
-        ],
-        if (_tasteTag == 'Balanced')
-          Padding(
-            padding: const EdgeInsets.only(top: 4, bottom: 4),
-            child: Row(children: [
-              const Icon(Icons.check_circle, color: Colors.green, size: 16),
-              const SizedBox(width: 4),
-              Text('Recipe locked in!',
-                  style: TextStyle(
-                      color: Colors.green[700], fontWeight: FontWeight.bold)),
-            ]),
-          ),
         const SizedBox(height: 4),
-
-        Row(children: [
-          const Text("Rating: "),
-          Expanded(
-            child: Slider(
-              value: _rating,
-              min: 1,
-              max: 5,
-              divisions: 8,
-              label: _rating.toStringAsFixed(1),
-              onChanged: (v) => setState(() => _rating = v),
-              activeColor: Colors.brown,
-            ),
-          ),
-          Text("${_rating.toStringAsFixed(1)}/5"),
-        ]),
-
-        SizedBox(
-          width: double.infinity,
-          child: ElevatedButton(
-            onPressed: _addCoffee,
-            style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.brown, foregroundColor: Colors.white),
-            child: const Text("Log Home Shot"),
-          ),
-        ),
-
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
@@ -486,91 +566,158 @@ class _EspressoInPageState extends State<EspressoInPage> {
             ),
           ],
         ),
-        const Divider(thickness: 2),
-
+        if (logs.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 12, 4, 4),
+            child: Text('History',
+                style: Theme.of(context)
+                    .textTheme
+                    .titleMedium
+                    ?.copyWith(fontWeight: FontWeight.w700)),
+          ),
         ...logs.map(_buildLogTile),
       ],
     );
   }
 
+  Widget _recipeMemory(Map<String, dynamic> s) {
+    final cs = Theme.of(context).colorScheme;
+    String n(dynamic v) => v is num ? v.toStringAsFixed(1) : '?';
+    final parts = [
+      if (s['weight_in'] != null || s['weight_out'] != null)
+        '${n(s['weight_in'])} → ${n(s['weight_out'])} g',
+      if (s['shot_time'] != null) '${s['shot_time']} s',
+      if ((s['grind_setting'] ?? '').toString().isNotEmpty)
+        'grind ${s['grind_setting']}',
+      if (s['brew_temp'] != null) '${n(s['brew_temp'])} °C',
+    ];
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+      decoration: BoxDecoration(
+        color: cs.tertiaryContainer,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(children: [
+        Icon(Icons.emoji_events, color: cs.onTertiaryContainer),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                  'Your best: ${(s['rating'] as num?)?.toStringAsFixed(1) ?? '?'} ★',
+                  style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: cs.onTertiaryContainer)),
+              Text(parts.join(' · '),
+                  style: TextStyle(color: cs.onTertiaryContainer)),
+            ],
+          ),
+        ),
+        TextButton(
+          onPressed: () => _useRecipe(s),
+          child: const Text('Use this'),
+        ),
+      ]),
+    );
+  }
+
   Widget _buildLogTile(Map<String, dynamic> item) {
+    final cs = Theme.of(context).colorScheme;
     final date = DateTime.tryParse(item['date'] ?? '');
-    final dateStr = date != null ? DateFormat('MM/dd HH:mm').format(date) : '';
+    final dateStr =
+        date != null ? DateFormat('EEE d MMM · HH:mm').format(date) : '';
 
     String title = [item['brand'], item['blend']]
         .where((s) => s != null && s.toString().isNotEmpty)
         .join(' – ');
     if (title.isEmpty) title = item['shot'] ?? 'Shot';
 
-    final parts = <String>[];
-    final shotLine = StringBuffer(item['shot'] ?? '');
-    if (item['grind_setting'] != null &&
-        item['grind_setting'].toString().isNotEmpty) {
-      shotLine.write('  ·  Grind ${item['grind_setting']}');
-    }
-    if (item['brew_temp'] != null) {
-      shotLine.write('  ·  ${(item['brew_temp'] as num).toStringAsFixed(1)}°C');
-    }
-    parts.add(shotLine.toString());
-
-    if (item['review'] != null && item['review'].toString().isNotEmpty) {
-      parts.add(item['review']);
-    }
-    if (item['weight_in'] != null || item['weight_out'] != null) {
-      final wIn = (item['weight_in'] as num?)?.toStringAsFixed(1) ?? '?';
-      final wOut = (item['weight_out'] as num?)?.toStringAsFixed(1) ?? '?';
-      var w = '${wIn}g → ${wOut}g';
-      if (item['ratio'] != null) {
-        w += '  (1:${(item['ratio'] as num).toStringAsFixed(1)})';
-      }
-      parts.add(w);
-    }
-    if (item['shot_time'] != null && (item['shot_time'] as int) > 0) {
-      parts.add(_formatSeconds(item['shot_time'] as int));
-    }
-    if (item['taste_tag'] != null && item['taste_tag'].toString().isNotEmpty) {
-      parts.add('Taste: ${item['taste_tag']}');
-    }
-    parts.add(dateStr);
+    String n(dynamic v) => v is num ? v.toStringAsFixed(1) : '?';
+    final recipe = [
+      if ((item['shot'] ?? '').toString().isNotEmpty) item['shot'],
+      if (item['weight_in'] != null || item['weight_out'] != null)
+        '${n(item['weight_in'])} → ${n(item['weight_out'])} g'
+            '${item['ratio'] != null ? ' (1:${(item['ratio'] as num).toStringAsFixed(1)})' : ''}',
+      if (item['shot_time'] != null && (item['shot_time'] as int) > 0)
+        '${item['shot_time']} s',
+      if ((item['grind_setting'] ?? '').toString().isNotEmpty)
+        'grind ${item['grind_setting']}',
+    ].join(' · ');
+    final rating = (item['rating'] as num?)?.toDouble();
+    final review = (item['review'] ?? '').toString().trim();
+    final taste = (item['taste_tag'] ?? '').toString().trim();
 
     return Card(
-      margin: const EdgeInsets.symmetric(vertical: 4),
-      child: ListTile(
-        leading: CircleAvatar(
-          backgroundColor: Colors.brown,
-          child: Text(
-            (item['rating'] as num).toStringAsFixed(1),
-            style: const TextStyle(color: Colors.white, fontSize: 11),
-          ),
-        ),
-        title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
-        subtitle: Text(parts.join('\n')),
-        isThreeLine: true,
-        trailing: IconButton(
-          icon: const Icon(Icons.delete, color: Colors.red),
-          onPressed: () => _deleteEntry(item),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 4, 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 46,
+              height: 46,
+              decoration: BoxDecoration(
+                color: AppTheme.ratingColor(rating),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              alignment: Alignment.center,
+              child: Text(n(rating),
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 16)),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title,
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w700, fontSize: 15)),
+                  if (recipe.isNotEmpty)
+                    Text(recipe, style: const TextStyle(fontSize: 13)),
+                  if (taste.isNotEmpty || review.isNotEmpty)
+                    Text(
+                      [
+                        if (taste.isNotEmpty) taste,
+                        if (review.isNotEmpty) '“$review”'
+                      ].join(' · '),
+                      style:
+                          TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
+                    ),
+                  const SizedBox(height: 2),
+                  Text(dateStr,
+                      style:
+                          TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+                ],
+              ),
+            ),
+            IconButton(
+              icon: Icon(Icons.delete_outline, color: cs.error),
+              onPressed: () => _deleteEntry(item),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _field(TextEditingController c, String label) => Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: TextField(
-          controller: c,
-          decoration: InputDecoration(
-              labelText: label, border: const OutlineInputBorder()),
-        ),
+  Widget _field(TextEditingController c, String label,
+          {ValueChanged<String>? onChanged}) =>
+      TextField(
+        controller: c,
+        decoration: InputDecoration(labelText: label),
+        onChanged: onChanged,
       );
 
-  Widget _numField(TextEditingController c, String label) => Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: TextField(
-          controller: c,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: InputDecoration(
-              labelText: label, border: const OutlineInputBorder()),
-          onChanged: (_) => _calcRatio(),
-        ),
+  Widget _numField(TextEditingController c, String label,
+          {String? suffix, bool ratio = true}) =>
+      TextField(
+        controller: c,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        decoration: InputDecoration(labelText: label, suffixText: suffix),
+        onChanged: (_) => ratio ? _calcRatio() : setState(() {}),
       );
 }

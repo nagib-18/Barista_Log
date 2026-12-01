@@ -1,15 +1,20 @@
 import 'package:flutter/material.dart';
+import 'pages/today_page.dart';
 import 'pages/espresso_in_page.dart';
 import 'pages/espresso_out_page.dart';
 import 'pages/roasts_page.dart';
 import 'pages/settings_page.dart';
 import 'pages/dashboard_page.dart';
+import 'theme.dart';
+import 'today_service.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const MaterialApp(
+  runApp(MaterialApp(
+    title: 'Barista Log',
     debugShowCheckedModeBanner: false,
-    home: MainApp(),
+    theme: AppTheme.light(),
+    home: const MainApp(),
   ));
 }
 
@@ -21,21 +26,44 @@ class MainApp extends StatefulWidget {
 
 class _MainAppState extends State<MainApp> {
   int _currentIndex = 0;
+  late final AppLifecycleListener _lifecycle;
 
-  static const _titles = ['Espresso In', 'Espresso Out', 'Roasts', 'Settings'];
+  static const _titles = [
+    'Today',
+    'Espresso In',
+    'Espresso Out',
+    'Roasts',
+    'Settings'
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    TodayService.refresh();
+    // Day may have changed while the app was in the background.
+    _lifecycle = AppLifecycleListener(onResume: TodayService.refresh);
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  void _go(int i) => setState(() => _currentIndex = i);
 
   Widget _buildCurrentPage() {
     switch (_currentIndex) {
-      case 0:
-        return const EspressoInPage();
       case 1:
-        return const EspressoOutPage();
+        return const EspressoInPage();
       case 2:
-        return const RoastsPage();
+        return const EspressoOutPage();
       case 3:
+        return const RoastsPage();
+      case 4:
         return const SettingsPage();
       default:
-        return const EspressoInPage();
+        return TodayPage(onNavigate: _go);
     }
   }
 
@@ -44,8 +72,6 @@ class _MainAppState extends State<MainApp> {
     return Scaffold(
       appBar: AppBar(
         title: Text(_titles[_currentIndex]),
-        backgroundColor: Colors.brown,
-        foregroundColor: Colors.white,
         actions: [
           IconButton(
             icon: const Icon(Icons.analytics_outlined),
@@ -58,21 +84,30 @@ class _MainAppState extends State<MainApp> {
         ],
       ),
       body: _buildCurrentPage(),
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: _currentIndex,
-        onTap: (i) => setState(() => _currentIndex = i),
-        type: BottomNavigationBarType.fixed,
-        selectedItemColor: Colors.brown,
-        unselectedItemColor: Colors.grey,
-        items: const [
-          BottomNavigationBarItem(
-              icon: Icon(Icons.coffee), label: 'Espresso In'),
-          BottomNavigationBarItem(
-              icon: Icon(Icons.store), label: 'Espresso Out'),
-          BottomNavigationBarItem(
-              icon: Icon(Icons.inventory_2), label: 'Roasts'),
-          BottomNavigationBarItem(
-              icon: Icon(Icons.settings), label: 'Settings'),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _currentIndex,
+        onDestinationSelected: _go,
+        destinations: const [
+          NavigationDestination(
+              icon: Icon(Icons.today_outlined),
+              selectedIcon: Icon(Icons.today),
+              label: 'Today'),
+          NavigationDestination(
+              icon: Icon(Icons.coffee_outlined),
+              selectedIcon: Icon(Icons.coffee),
+              label: 'Home'),
+          NavigationDestination(
+              icon: Icon(Icons.storefront_outlined),
+              selectedIcon: Icon(Icons.storefront),
+              label: 'Cafés'),
+          NavigationDestination(
+              icon: Icon(Icons.inventory_2_outlined),
+              selectedIcon: Icon(Icons.inventory_2),
+              label: 'Beans'),
+          NavigationDestination(
+              icon: Icon(Icons.settings_outlined),
+              selectedIcon: Icon(Icons.settings),
+              label: 'Settings'),
         ],
       ),
     );

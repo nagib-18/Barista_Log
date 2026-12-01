@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import '../db_helper.dart';
 import '../mistral_service.dart';
+import '../theme.dart';
 import 'bean_finder_page.dart';
 import 'map_page.dart';
 
@@ -27,6 +28,7 @@ class _RoastsPageState extends State<RoastsPage> {
   final flavorInputCtrl = TextEditingController();
   List<Map<String, dynamic>> roasts = [];
   bool _scanning = false;
+  bool _showForm = false;
 
   @override
   void initState() {
@@ -135,6 +137,7 @@ class _RoastsPageState extends State<RoastsPage> {
       final r = await MistralService.scanCoffeeBag(bytes, mimeType: mime);
       if (!mounted) return;
       _fillForm(r);
+      setState(() => _showForm = true);
       _snack("Form filled from photo — check it, then tap Add Roast.");
     } catch (e) {
       _snack(e.toString().replaceFirst('Exception: ', ''));
@@ -211,6 +214,7 @@ class _RoastsPageState extends State<RoastsPage> {
       setState(() {
         _rating = 3.0;
         _flavorTags = [];
+        _showForm = false;
       });
       _refresh();
       if (originText.isNotEmpty && lat == null) {
@@ -381,139 +385,84 @@ class _RoastsPageState extends State<RoastsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
+        // ── Add a bag: scan first, manual as fallback ──
+        Row(children: [
+          Expanded(
+            flex: 3,
+            child: FilledButton.icon(
               onPressed: _scanning ? null : _scanBag,
               icon: _scanning
                   ? const SizedBox(
                       width: 18,
                       height: 18,
                       child: CircularProgressIndicator(
-                          strokeWidth: 2, color: Colors.brown),
+                          strokeWidth: 2, color: Colors.white),
                     )
-                  : const Icon(Icons.document_scanner, color: Colors.brown),
-              label: Text(
-                _scanning ? 'Reading the bag…' : 'Scan bag with AI',
-                style: const TextStyle(color: Colors.brown),
-              ),
+                  : const Icon(Icons.document_scanner),
+              label: Text(_scanning ? 'Reading…' : 'Scan bag'),
             ),
           ),
+          const SizedBox(width: 10),
+          Expanded(
+            flex: 2,
+            child: OutlinedButton.icon(
+              onPressed: () => setState(() => _showForm = !_showForm),
+              icon: Icon(_showForm ? Icons.close : Icons.edit_outlined),
+              label: Text(_showForm ? 'Close' : 'Manual'),
+            ),
+          ),
+        ]),
+        const SizedBox(height: 10),
+        AnimatedCrossFade(
+          duration: const Duration(milliseconds: 200),
+          crossFadeState:
+              _showForm ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+          firstChild: const SizedBox(width: double.infinity),
+          secondChild: _form(),
         ),
-        Row(children: [
-          Expanded(child: _field(brandCtrl, 'Brand')),
-          const SizedBox(width: 10),
-          Expanded(child: _field(blendCtrl, 'Blend')),
-        ]),
-        Row(children: [
-          Expanded(child: _field(regionCtrl, 'Region')),
-          const SizedBox(width: 10),
-          Expanded(child: _numField(weightCtrl, 'Weight (g)')),
-        ]),
-        Row(children: [
-          Expanded(child: _numField(priceCtrl, 'Price Paid (€)')),
-          const SizedBox(width: 10),
-          Expanded(child: _field(originCtrl, 'Origin (City, Country)')),
-        ]),
-        _field(notesCtrl, 'Notes'),
 
-        // Flavor profile input
+        // ── Explore ──
         Row(children: [
           Expanded(
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: TextField(
-                controller: flavorInputCtrl,
-                decoration: const InputDecoration(
-                    labelText: 'Add Flavor Note',
-                    border: OutlineInputBorder(),
-                    isDense: true),
-                onSubmitted: (_) => _addFlavor(),
-              ),
+            child: _exploreTile(
+              Icons.travel_explore,
+              'Find new beans',
+              'AI picks for your taste',
+              () => Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => const BeanFinderPage())),
             ),
           ),
-          const SizedBox(width: 6),
-          IconButton(
-            icon: const Icon(Icons.add, color: Colors.brown),
-            onPressed: _addFlavor,
-          ),
-        ]),
-        if (_flavorTags.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Wrap(
-              spacing: 6,
-              children: _flavorTags
-                  .map((f) => Chip(
-                        label: Text(f),
-                        onDeleted: () => setState(() => _flavorTags.remove(f)),
-                      ))
-                  .toList(),
-            ),
-          ),
-
-        Row(children: [
-          const Text("Rating: "),
+          const SizedBox(width: 10),
           Expanded(
-            child: Slider(
-              value: _rating,
-              min: 1,
-              max: 5,
-              divisions: 8,
-              label: _rating.toStringAsFixed(1),
-              onChanged: (v) => setState(() => _rating = v),
-              activeColor: Colors.brown,
+            child: _exploreTile(
+              Icons.public,
+              'Coffee passport',
+              'Where your beans are from',
+              () => Navigator.push(
+                  context, MaterialPageRoute(builder: (_) => const MapPage())),
             ),
           ),
-          Text(_rating.toStringAsFixed(1)),
         ]),
 
-        SizedBox(
-          width: double.infinity,
-          child: ElevatedButton(
-            onPressed: _addRoast,
-            style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.brown, foregroundColor: Colors.white),
-            child: const Text("Add Roast"),
-          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 16, 4, 4),
+          child: Text('Your bags',
+              style: Theme.of(context)
+                  .textTheme
+                  .titleMedium
+                  ?.copyWith(fontWeight: FontWeight.w700)),
         ),
-        const SizedBox(height: 8),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            TextButton.icon(
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const BeanFinderPage()),
-              ),
-              icon: const Icon(Icons.travel_explore, color: Colors.brown),
-              label: const Text('Find new beans',
-                  style: TextStyle(color: Colors.brown)),
-            ),
-            TextButton.icon(
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const MapPage()),
-              ),
-              icon: const Icon(Icons.map_outlined, color: Colors.brown),
-              label: const Text('View Origins Map',
-                  style: TextStyle(color: Colors.brown)),
-            ),
-          ],
-        ),
-        const Divider(thickness: 2),
         if (roasts.isEmpty)
-          const Padding(
-            padding: EdgeInsets.only(top: 32),
+          Padding(
+            padding: const EdgeInsets.only(top: 32),
             child: Center(
-              child: Text("No roasts yet.\nAdd your first bag of coffee above!",
+              child: Text("No bags yet.\nScan your first bag of coffee above!",
                   textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.grey)),
+                  style: TextStyle(color: cs.onSurfaceVariant)),
             ),
           ),
         ...roasts.map(_buildRoastTile),
@@ -521,20 +470,121 @@ class _RoastsPageState extends State<RoastsPage> {
     );
   }
 
-  Widget _buildRoastTile(Map<String, dynamic> r) {
-    final date = DateTime.tryParse(r['date'] ?? '');
-    final dateStr = date != null ? DateFormat('MM/dd/yyyy').format(date) : '';
-    final remaining =
-        (r['remaining_weight'] as num?)?.toStringAsFixed(1) ?? '0';
-    final total = (r['total_weight'] as num?)?.toStringAsFixed(1) ?? '0';
-    final rating = (r['rating'] as num?)?.toStringAsFixed(1) ?? '?';
-    final pct = (r['total_weight'] != null && (r['total_weight'] as num) > 0)
-        ? ((r['remaining_weight'] as num? ?? 0) /
-                (r['total_weight'] as num) *
-                100)
-            .toStringAsFixed(0)
-        : '?';
+  Widget _exploreTile(
+      IconData icon, String title, String sub, VoidCallback onTap) {
+    final cs = Theme.of(context).colorScheme;
+    return Material(
+      color: cs.secondaryContainer,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, color: cs.onSecondaryContainer),
+              const SizedBox(height: 8),
+              Text(title,
+                  style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: cs.onSecondaryContainer)),
+              Text(sub,
+                  style:
+                      TextStyle(fontSize: 12, color: cs.onSecondaryContainer)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
+  Widget _form() => SectionCard(
+        icon: Icons.add_box_outlined,
+        title: 'New bag',
+        children: [
+          Row(children: [
+            Expanded(child: _field(brandCtrl, 'Brand')),
+            const SizedBox(width: 10),
+            Expanded(child: _field(blendCtrl, 'Blend')),
+          ]),
+          Row(children: [
+            Expanded(child: _field(originCtrl, 'Origin (Region, Country)')),
+            const SizedBox(width: 10),
+            Expanded(child: _field(regionCtrl, 'Region')),
+          ]),
+          Row(children: [
+            Expanded(child: _numField(weightCtrl, 'Weight (g)')),
+            const SizedBox(width: 10),
+            Expanded(child: _numField(priceCtrl, 'Price (€)')),
+          ]),
+          _field(notesCtrl, 'Notes'),
+          Row(children: [
+            Expanded(
+              child: TextField(
+                controller: flavorInputCtrl,
+                decoration:
+                    const InputDecoration(labelText: 'Add flavour note'),
+                onSubmitted: (_) => _addFlavor(),
+              ),
+            ),
+            IconButton.filledTonal(
+              icon: const Icon(Icons.add),
+              onPressed: _addFlavor,
+            ),
+          ]),
+          if (_flavorTags.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: _flavorTags
+                    .map((f) => Chip(
+                          label: Text(f),
+                          onDeleted: () =>
+                              setState(() => _flavorTags.remove(f)),
+                        ))
+                    .toList(),
+              ),
+            ),
+          const SizedBox(height: 4),
+          Row(children: [
+            const Text("Rating"),
+            Expanded(
+              child: Slider(
+                value: _rating,
+                min: 1,
+                max: 5,
+                divisions: 8,
+                label: _rating.toStringAsFixed(1),
+                onChanged: (v) => setState(() => _rating = v),
+              ),
+            ),
+            Text('${_rating.toStringAsFixed(1)} ★',
+                style: const TextStyle(fontWeight: FontWeight.w700)),
+          ]),
+          const SizedBox(height: 4),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: _addRoast,
+              icon: const Icon(Icons.check),
+              label: const Text("Add Roast"),
+            ),
+          ),
+        ],
+      );
+
+  Widget _buildRoastTile(Map<String, dynamic> r) {
+    final cs = Theme.of(context).colorScheme;
+    final date = DateTime.tryParse(r['date'] ?? '');
+    final dateStr = date != null ? DateFormat('d MMM yyyy').format(date) : '';
+    final remaining = (r['remaining_weight'] as num?)?.toDouble() ?? 0;
+    final total = (r['total_weight'] as num?)?.toDouble() ?? 0;
+    final frac = total > 0 ? (remaining / total).clamp(0.0, 1.0) : 0.0;
+    final rating = (r['rating'] as num?)?.toDouble();
     final flavors = ((r['flavor_profile'] as String?) ?? '')
         .split(',')
         .where((s) => s.isNotEmpty)
@@ -543,64 +593,141 @@ class _RoastsPageState extends State<RoastsPage> {
     // Cost per gram → estimated cost per shot (assuming ~18g dose)
     String? costInfo;
     final price = (r['price'] as num?)?.toDouble();
-    final totalW = (r['total_weight'] as num?)?.toDouble();
-    if (price != null && price > 0 && totalW != null && totalW > 0) {
-      final costPerGram = price / totalW;
-      final costPerShot = costPerGram * 18;
+    if (price != null && price > 0 && total > 0) {
       costInfo =
-          '€${price.toStringAsFixed(2)} total  ·  ~€${costPerShot.toStringAsFixed(2)} / shot';
+          '€${price.toStringAsFixed(2)} · ~€${(price / total * 18).toStringAsFixed(2)} / shot';
     }
-
-    final subtitleParts = <String>[];
-    subtitleParts.add('${remaining}g / ${total}g  ($pct% left)');
-    if (costInfo != null) subtitleParts.add(costInfo);
-    if ((r['origin'] as String?)?.isNotEmpty == true) {
-      final pinned = r['origin_lat'] != null ? '📍' : '';
-      subtitleParts.add('$pinned${r['origin']}');
-    }
-    if ((r['region'] as String?)?.isNotEmpty == true) {
-      subtitleParts.add('Region: ${r['region']}');
-    }
-    if (flavors.isNotEmpty) {
-      subtitleParts.add('Flavors: ${flavors.join(', ')}');
-    }
-    if ((r['notes'] as String?)?.isNotEmpty == true) {
-      subtitleParts.add(r['notes'] as String);
-    }
-    subtitleParts.add(dateStr);
+    final origin = (r['origin'] as String?)?.trim() ?? '';
+    final region = (r['region'] as String?)?.trim() ?? '';
+    final notes = (r['notes'] as String?)?.trim() ?? '';
 
     return Card(
-      margin: const EdgeInsets.symmetric(vertical: 4),
-      child: ListTile(
-        leading: GestureDetector(
-          onTap: () => _editRating(r),
-          child: CircleAvatar(
-            backgroundColor: Colors.brown,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(rating,
-                    style: const TextStyle(color: Colors.white, fontSize: 11)),
-                const Icon(Icons.edit, color: Colors.white70, size: 10),
-              ],
-            ),
-          ),
-        ),
-        title: Text('${r['brand'] ?? ''} – ${r['blend'] ?? ''}',
-            style: const TextStyle(fontWeight: FontWeight.bold)),
-        subtitle: Text(subtitleParts.join('\n')),
-        isThreeLine: true,
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 4, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            IconButton(
-              icon: const Icon(Icons.edit_note, color: Colors.brown),
-              tooltip: 'Edit notes',
-              onPressed: () => _editNotes(r),
-            ),
-            IconButton(
-              icon: const Icon(Icons.delete, color: Colors.red),
-              onPressed: () => _deleteRoast(r['id']),
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: () => _editRating(r),
+                child: Container(
+                  width: 50,
+                  height: 50,
+                  decoration: BoxDecoration(
+                    color: AppTheme.ratingColor(rating),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  alignment: Alignment.center,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(rating?.toStringAsFixed(1) ?? '?',
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 16)),
+                      const Icon(Icons.edit, color: Colors.white70, size: 11),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(r['brand']?.toString() ?? '',
+                        style: TextStyle(
+                            fontSize: 12.5,
+                            color: cs.primary,
+                            fontWeight: FontWeight.w600)),
+                    Text(r['blend']?.toString() ?? '',
+                        style: const TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.w800)),
+                    if (origin.isNotEmpty || region.isNotEmpty)
+                      Row(children: [
+                        Icon(
+                            r['origin_lat'] != null
+                                ? Icons.location_on
+                                : Icons.location_off_outlined,
+                            size: 14,
+                            color: cs.onSurfaceVariant),
+                        const SizedBox(width: 2),
+                        Expanded(
+                          child: Text(
+                            [origin, region]
+                                .where((e) => e.isNotEmpty)
+                                .join(' · '),
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                fontSize: 13, color: cs.onSurfaceVariant),
+                          ),
+                        ),
+                      ]),
+                  ],
+                ),
+              ),
+              PopupMenuButton<String>(
+                onSelected: (v) {
+                  if (v == 'edit') _editNotes(r);
+                  if (v == 'delete') _deleteRoast(r['id']);
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'edit', child: Text('Edit details')),
+                  PopupMenuItem(value: 'delete', child: Text('Delete')),
+                ],
+              ),
+            ]),
+            const SizedBox(height: 10),
+            Padding(
+              padding: const EdgeInsets.only(right: 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: LinearProgressIndicator(
+                      value: frac,
+                      minHeight: 8,
+                      backgroundColor: cs.surfaceContainerHighest,
+                      color: frac < .15 ? cs.error : cs.primary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${remaining.toStringAsFixed(0)} g left of ${total.toStringAsFixed(0)} g'
+                    '${remaining > 0 ? ' · ~${(remaining / 18).floor()} shots' : ' · finished'}',
+                    style:
+                        TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant),
+                  ),
+                  if (flavors.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Wrap(spacing: 6, runSpacing: 6, children: [
+                      for (final f in flavors)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 9, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: cs.secondaryContainer,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(f, style: const TextStyle(fontSize: 12)),
+                        ),
+                    ]),
+                  ],
+                  if (notes.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(notes, style: const TextStyle(fontSize: 13)),
+                  ],
+                  const SizedBox(height: 6),
+                  Text(
+                    [if (costInfo != null) costInfo, 'Added $dateStr']
+                        .join(' · '),
+                    style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -609,21 +736,19 @@ class _RoastsPageState extends State<RoastsPage> {
   }
 
   Widget _field(TextEditingController c, String label) => Padding(
-        padding: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.only(bottom: 10),
         child: TextField(
           controller: c,
-          decoration: InputDecoration(
-              labelText: label, border: const OutlineInputBorder()),
+          decoration: InputDecoration(labelText: label),
         ),
       );
 
   Widget _numField(TextEditingController c, String label) => Padding(
-        padding: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.only(bottom: 10),
         child: TextField(
           controller: c,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: InputDecoration(
-              labelText: label, border: const OutlineInputBorder()),
+          decoration: InputDecoration(labelText: label),
         ),
       );
 }

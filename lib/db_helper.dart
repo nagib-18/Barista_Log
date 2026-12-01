@@ -178,6 +178,74 @@ class DatabaseHelper {
     return await db.query('roasts', orderBy: 'date DESC');
   }
 
+  /// Coffees per day (home shots + cafe visits) for the last [days] days,
+  /// oldest first. Dates are stored as local ISO strings, so the day is the
+  /// first 10 characters. Read-only.
+  Future<List<({DateTime day, int home, int out})>> getDailyCoffeeCounts(
+      int days) async {
+    final db = await instance.database;
+    final now = DateTime.now();
+    final start = DateTime(now.year, now.month, now.day)
+        .subtract(Duration(days: days - 1));
+    final from = start.toIso8601String().substring(0, 10);
+    Future<Map<String, int>> counts(String table) async {
+      final r = await db.rawQuery(
+          'SELECT substr(date, 1, 10) AS d, COUNT(*) AS c FROM $table '
+          'WHERE substr(date, 1, 10) >= ? GROUP BY d',
+          [from]);
+      return {for (final x in r) x['d'] as String: (x['c'] as num).toInt()};
+    }
+
+    final home = await counts('home_coffee');
+    final out = await counts('external_coffee');
+    return [
+      for (var i = 0; i < days; i++)
+        () {
+          final d = start.add(Duration(days: i));
+          final k = d.toIso8601String().substring(0, 10);
+          return (day: d, home: home[k] ?? 0, out: out[k] ?? 0);
+        }()
+    ];
+  }
+
+  /// Best shot for a bean (highest rating, then most recent): matched by
+  /// roast id or by brand + blend name. Read-only.
+  Future<Map<String, dynamic>?> getBestShot(
+      {int? roastId, String? brand, String? blend}) async {
+    final db = await instance.database;
+    final b = (brand ?? '').trim().toLowerCase();
+    final l = (blend ?? '').trim().toLowerCase();
+    final byName = b.isNotEmpty || l.isNotEmpty;
+    if (roastId == null && !byName) return null;
+    final where = [
+      if (roastId != null) 'roast_id = ?',
+      if (byName)
+        "(LOWER(TRIM(IFNULL(brand, ''))) = ? AND LOWER(TRIM(IFNULL(blend, ''))) = ?)",
+    ].join(' OR ');
+    final r = await db.query(
+      'home_coffee',
+      where: '($where) AND (weight_in IS NOT NULL OR shot_time IS NOT NULL)',
+      whereArgs: [
+        if (roastId != null) roastId,
+        if (byName) ...[b, l]
+      ],
+      orderBy: 'rating DESC, date DESC',
+      limit: 1,
+    );
+    return r.isEmpty ? null : r.first;
+  }
+
+  /// Most used shot types, most frequent first. Read-only.
+  Future<List<String>> getTopShotTypes(int limit) async {
+    final db = await instance.database;
+    final r = await db.rawQuery(
+        "SELECT TRIM(shot) AS s, COUNT(*) AS c FROM home_coffee "
+        "WHERE TRIM(IFNULL(shot, '')) != '' GROUP BY LOWER(TRIM(shot)) "
+        "ORDER BY c DESC LIMIT ?",
+        [limit]);
+    return r.map((x) => x['s'] as String).toList();
+  }
+
   /// Distinct brand names from roasts and the espresso log (read-only).
   Future<List<String>> getKnownBrands() async {
     final db = await instance.database;

@@ -403,9 +403,11 @@ class _SettingsPageState extends State<SettingsPage> {
                 const Row(children: [
                   Icon(Icons.thermostat, color: Colors.brown),
                   SizedBox(width: 8),
-                  Text("Default Brew Temperature",
-                      style:
-                          TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                  Expanded(
+                    child: Text("Default Brew Temperature",
+                        style: TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.bold)),
+                  ),
                 ]),
                 const SizedBox(height: 4),
                 const Text("Pre-filled on every new shot log",

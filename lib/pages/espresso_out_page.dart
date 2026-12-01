@@ -5,6 +5,7 @@ import 'package:csv/csv.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import '../db_helper.dart';
+import '../today_service.dart';
 
 class EspressoOutPage extends StatefulWidget {
   const EspressoOutPage({super.key});
@@ -87,6 +88,7 @@ class _EspressoOutPageState extends State<EspressoOutPage> {
         _ratingPrice = 3.0;
       });
       _refresh();
+      TodayService.refresh();
       _snack("Visit logged!");
     } catch (e) {
       _snack("Error logging visit: $e");
@@ -96,6 +98,7 @@ class _EspressoOutPageState extends State<EspressoOutPage> {
   void _deleteEntry(int id) async {
     await DatabaseHelper.instance.deleteItem(id, 'external_coffee');
     _refresh();
+    TodayService.refresh();
     _snack("Deleted!");
   }
 
